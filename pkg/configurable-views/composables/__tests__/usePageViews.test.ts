@@ -11,6 +11,8 @@ const mockRoute: { query: Record<string, string> } = { query: {} };
 const mockReplace = jest.fn(() => Promise.resolve());
 
 jest.mock('vue-router', () => ({ useRoute: () => mockRoute, useRouter: () => ({ replace: mockReplace }) }));
+// What the shell's copy is told of Rancher is its own module's; here it only answers
+jest.mock('@pkg/configurable-views/templating/shell-state', () => ({ shareRancherState: () => Promise.resolve() }));
 
 beforeEach(() => {
   mockRoute.query = {};
