@@ -11,10 +11,15 @@ const mockRoute: { query: Record<string, string> } = { query: {} };
 const mockReplace = jest.fn(() => Promise.resolve());
 
 jest.mock('vue-router', () => ({ useRoute: () => mockRoute, useRouter: () => ({ replace: mockReplace }) }));
+// What the shell's copy is told of Rancher is its own module's; here it only answers, when the test says
+const mockShareRancherState = jest.fn();
+
+jest.mock('@pkg/configurable-views/templating/shell-state', () => ({ shareRancherState: (...args: unknown[]) => mockShareRancherState(...args) }));
 
 beforeEach(() => {
   mockRoute.query = {};
   mockReplace.mockClear();
+  mockShareRancherState.mockReset().mockResolvedValue(undefined);
 });
 
 const READ = 'management/findLabelSelector';
@@ -67,6 +72,28 @@ describe('usePageViews load', () => {
     const views = await load(store);
 
     expect(actions(dispatch)).toStrictEqual([]);
+    expect(views.loaded.value).toBe(true);
+  });
+
+  it("draws nothing until the shell's copy knows the Rancher it runs in, as its banner and links read that only as they are drawn", async() => {
+    let told = () => {};
+
+    mockShareRancherState.mockReturnValue(new Promise<void>((resolve) => {
+      told = resolve;
+    }));
+    const { store, dispatch } = storeWith();
+    const views = usePageViews({ page: 'home' }, store, (key: string) => key);
+    const loading = views.load();
+
+    // The ConfigMaps are read by now; only the shell's copy is still being told
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(actions(dispatch)).toStrictEqual([READ]);
+    expect(mockShareRancherState).toHaveBeenCalledWith(store);
+    expect(views.loaded.value).toBe(false);
+
+    told();
+    await loading;
+
     expect(views.loaded.value).toBe(true);
   });
 });

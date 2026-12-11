@@ -72,6 +72,58 @@ describe('extension: configurable-views', () => {
     expect(mockForget).toHaveBeenCalledWith(store);
   });
 
+  it("keeps Rancher's own pages before replacing them, and leaves the routes that replace them Rancher's", async() => {
+    // The package as Rancher loads it: nothing kept yet
+    jest.resetModules();
+    const { default: init } = await import('@pkg/configurable-views/index');
+    const { stockPage } = await import('@pkg/configurable-views/templating/stock-pages');
+    const rancherHome = { name: 'RancherHome', props: {} };
+    const records = [{
+      name: 'home', meta: {} as Record<string, unknown>, components: { default: rancherHome as unknown }
+    }];
+    const router = { getRoutes: () => records };
+    // The shell's own: every route added is marked as the package's, and kept until it is loaded. Here it
+    // also takes the place of Rancher's in the router at once, tagged as an extension's, as the shell's
+    // routes do once they are loaded: the 2.16 shell loads them only after the package has started, so
+    // keeping Rancher's pages after adding the package's routes would only go wrong in a shell that
+    // loaded them sooner. The pages have to be kept first either way.
+    const plugin = {
+      name:   'configurable-views',
+      routes: [] as { parent?: string, route: { name?: string, meta?: Record<string, unknown>, component?: unknown } }[],
+      addRoute(parent: string, route: { name?: string, meta?: Record<string, unknown>, component?: unknown }) {
+        route.meta = { ...route.meta, pkg: this.name };
+        this.routes.push({ parent, route });
+
+        const at = records.findIndex((record) => record.name === route.name);
+
+        if (route.name && at >= 0) {
+          records[at] = {
+            name: route.name, meta: { ...route.meta, _extensionRoute: true }, components: { default: route.component }
+          };
+        }
+      },
+      setHomePage(component: unknown) {
+        this.addRoute('home-layout', {
+          name: 'home', path: '/home', component
+        } as { name: string });
+      },
+      addProduct:                 jest.fn(),
+      addNavHooks:                jest.fn(),
+      addUninstallHook:           jest.fn(),
+      addAction:                  jest.fn(),
+      enableServerSidePagination: jest.fn(),
+      metadata:                   {},
+    };
+
+    init(plugin as unknown as Parameters<typeof init>[0], { app: { router } } as unknown as Parameters<typeof init>[1]);
+
+    expect(stockPage('home', { name: 'TheCopy' })).toBe(rancherHome);
+    expect(plugin.routes.map(({ parent, route }) => [parent, route.name, route.meta])).toStrictEqual([
+      ['home-layout', 'home', {}],
+      ['default', 'c-cluster-explorer', {}],
+    ]);
+  });
+
   it("has the server page a widget's table wherever the type's own list is paged", async() => {
     const plugin = await initialize();
 
