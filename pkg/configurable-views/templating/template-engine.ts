@@ -22,7 +22,7 @@
 import type { VuexStore } from '@shell/types/store/vuex';
 import { CONFIG_MAP, MANAGEMENT } from '@shell/config/types';
 import { PREF_ENABLED, PREF_VIEWS, definePrefs, savePref } from './user-prefs';
-import { migratePageViews } from './view-model';
+import { migratePageViews, storedForm } from './view-model';
 import type { PageViews, View } from './types';
 
 type Getters = VuexStore['getters'];
@@ -227,7 +227,8 @@ export const isDraftView = (id: string | null | undefined): boolean => !!id?.sta
  * publish a view; anyone else never sees one.
  *
  * Approving a new view makes the draft a published view where it is (see approveDraft); approving a
- * change writes it into the view it replaces. Discarding deletes the draft.
+ * change writes it into the view it replaces. Discarding deletes the draft. Before either, it can be
+ * edited by hand as any view is, and the edits are written back into it (see saveDraft).
  */
 export function generatedDrafts(getters: Getters, page: PageKey = PAGE_HOME): View[] {
   return viewMaps(getters, page, TYPE_DRAFT)
@@ -312,6 +313,29 @@ export async function approveDraft(store: VuexStore, id: string): Promise<string
   await copy.save();
 
   return `${ GENERATED_VIEW_PREFIX }${ name }`;
+}
+
+/**
+ * Write what Liz proposed back, edited by hand: the view in its ConfigMap becomes the one given, and it is
+ * still a proposal - approving it publishes it as it is now. A change keeps the view it replaces.
+ */
+export async function saveDraft(store: VuexStore, id: string, view: View): Promise<void> {
+  const draft = cmNamed(store.getters, id.slice(DRAFT_VIEW_PREFIX.length));
+
+  if (!draft || draft.metadata.labels?.[LABEL_TYPE] !== TYPE_DRAFT) {
+    throw new DraftError('gone');
+  }
+
+  // As a stored view is kept, without what the page knows it by: the id comes from the ConfigMap's name
+  const stored: Partial<View> = storedForm(view);
+
+  delete stored.id;
+
+  // On a copy, so a write that fails leaves the proposal as it was
+  const copy: ConfigMapModel = await store.dispatch('management/clone', { resource: draft });
+
+  copy.data = { ...(copy.data || {}), view: JSON.stringify(stored) };
+  await copy.save();
 }
 
 /** Throw away what Liz proposed: its ConfigMap goes. */

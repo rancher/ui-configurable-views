@@ -198,7 +198,8 @@ export function usePageViews(props: { page: PageKey }, store: VuexStore, t: I18n
   const draftKey = (view: View): string => `${ view.id }@${ view.draft?.version || '' }`;
 
   // What Liz proposed for this page, for those who may publish it (see generatedDrafts): tabs of their
-  // own after the views, never ordered, edited or made the default. Out of the way while editing.
+  // own after the views, never ordered or made the default. Out of the way while editing - a proposal
+  // being edited is in the editor's draft, as any view being edited is (see useEditSession).
   const drafts = computed<View[]>(() => (editing.value ? [] : scopes.value.drafts.filter((p) => !settled.value.includes(draftKey(p)))));
 
   watch(() => scopes.value.drafts.map(draftKey), (now) => {

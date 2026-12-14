@@ -26,6 +26,7 @@ configurableViews:
     notSavedFrom: "From {source}. Not saved yet."
     publishedHint: Changes are published to everyone.
     personalHint: Changes are saved to your account only.
+    proposalHint: Changes are saved to Liz’s proposal, still waiting to be approved.
     saveAsNew: Save as new view
     save: Save
     saving: Saving…
@@ -109,6 +110,7 @@ configurableViews:
     pagePaddingLabel: Page padding in pixels
     pagePaddingHint: pixels around the whole grid
     thisView: This view
+    proposalHint: This is Liz’s proposal. Once it is saved, approve or discard it on the page.
     isDefault: This is my default view
     setDefault: Set as my default
     publish: Publish as organization template

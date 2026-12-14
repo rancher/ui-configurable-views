@@ -76,7 +76,7 @@ const props = withDefaults(defineProps<{
   drawerOpen?: boolean;
   /** The page the bar is on - where its strip's scroll is kept (see viewBarScroll, in the plain script block). */
   page?: string;
-  /** What Liz proposed, waiting for approval: tabs of their own after the views, with no menu. */
+  /** What Liz proposed, waiting for approval: tabs of their own after the views, edited, renamed and copied as a view is. */
   drafts?: View[];
 }>(), {
   drafts:       () => [],
@@ -140,14 +140,22 @@ let tabScrollFrame = 0;
 
 const shortcuts = computed(() => ({ duplicate: shortcutLabel([isMac ? '⌘' : 'Ctrl', 'D']) }));
 
+/** A tab's view: one of the views, or one Liz proposed */
+const tabView = (id: string | null) => props.views.find((view) => view.id === id) || props.drafts.find((view) => view.id === id);
+
 // A proposal of Liz's can be the open one too: a link to it opens it (see usePageViews)
-const activeView = computed(() => props.views.find((v) => v.id === props.activeId) || props.drafts.find((v) => v.id === props.activeId) || null);
+const activeView = computed(() => tabView(props.activeId) || null);
 
 // "Changes are saved to your account only." — unless this view IS the organization template, in
-// which case saving it changes what everyone sees, and the bar must say so.
+// which case saving it changes what everyone sees, and the bar must say so; or it is what Liz proposed,
+// which saving changes for whoever approves it.
 const editingHint = computed(() => {
   if (props.isNew) {
     return props.startedFrom ? t('configurableViews.bar.notSavedFrom', { source: props.startedFrom }) : t('configurableViews.bar.notSaved');
+  }
+
+  if (activeView.value?.draft) {
+    return t('configurableViews.bar.proposalHint');
   }
 
   return activeView.value?.org ? t('configurableViews.bar.publishedHint') : t('configurableViews.bar.personalHint');
@@ -332,7 +340,7 @@ const focusTab = (id: string, toEnd = false) => {
 
 /** Renamed in place on its tab, as a table's saved view is */
 const openRename = (id: string) => {
-  const view = props.views.find((candidate) => candidate.id === id);
+  const view = tabView(id);
 
   if (!view || isStock(view)) {
     return;
@@ -352,7 +360,7 @@ const openRename = (id: string) => {
 const commitRename = () => {
   const id = renamingId.value;
   const name = (renameDraft.value || '').trim();
-  const view = props.views.find((v) => v.id === id);
+  const view = tabView(id);
 
   renamingId.value = null;
   renameDraft.value = '';
@@ -735,8 +743,9 @@ const viewBarScroll: Record<string, number> = {};
         </div>
       </TransitionGroup>
 
-      <!-- What Liz proposed: a group of its own after the views, as none of them is ordered, edited or
-         made the default. Approve and Discard are on the page, above the proposal. -->
+      <!-- What Liz proposed: a group of its own after the views, as none of them is ordered or made the
+         default. Each is edited, renamed and copied from its menu, as a view is; Approve and Discard are
+         on the page, above the proposal. -->
       <div
         v-if="drafts.length"
         class="vbar__list vbar__drafts"
@@ -747,21 +756,87 @@ const viewBarScroll: Record<string, number> = {};
           v-for="view in drafts"
           :key="view.id"
           class="vbar__slot"
-          :class="{ 'vbar__slot--active': view.id === activeId }"
+          :class="{
+            'vbar__slot--active': view.id === activeId,
+            'vbar__slot--field': renamingId === view.id,
+          }"
           :data-testid="`configurable-views-draft-${ view.id }`"
         >
-          <rc-button
-            :ref="(el) => keepTabButton(view.id, el as ComponentPublicInstance | null)"
-            variant="ghost"
-            size="small"
-            role="tab"
-            class="vbar__view"
-            :aria-selected="view.id === activeId"
-            @click="$emit('select', view.id)"
+          <input
+            v-if="renamingId === view.id"
+            :ref="(el) => keepRef(renameInputs, view.id, el as HTMLInputElement | null)"
+            v-model="renameDraft"
+            type="text"
+            class="vbar__name"
+            :aria-label="t('configurableViews.bar.viewName')"
+            data-testid="configurable-views-rename-input"
+            @keydown.enter.prevent="commitRename"
+            @keydown.esc.prevent="cancelRename"
+            @blur="commitRename"
+            @click.stop
           >
-            <span class="vbar__proposed">{{ t('configurableViews.drafts.pill') }}</span>
-            {{ view.name }}
-          </rc-button>
+          <rc-dropdown
+            v-else
+            placement="bottom-start"
+            :distance="4"
+            :aria-label="t('configurableViews.bar.moreActions')"
+          >
+            <rc-button
+              :ref="(el) => keepTabButton(view.id, el as ComponentPublicInstance | null)"
+              variant="ghost"
+              size="small"
+              role="tab"
+              class="vbar__view"
+              :aria-selected="view.id === activeId"
+              @click="$emit('select', view.id)"
+            >
+              <span class="vbar__proposed">{{ t('configurableViews.drafts.pill') }}</span>
+              {{ view.name }}
+            </rc-button>
+
+            <rc-dropdown-trigger
+              variant="ghost"
+              size="small"
+              class="vbar__caret"
+              :aria-label="t('configurableViews.bar.menuFor', { name: view.name })"
+              :data-testid="`configurable-views-tab-menu-${ view.id }`"
+            >
+              <i class="icon icon-chevron-down" />
+            </rc-dropdown-trigger>
+
+            <template #dropdownCollection>
+              <div class="menu-panel">
+                <rc-dropdown-item
+                  :data-testid="`configurable-views-edit-${ view.id }`"
+                  @click="$emit('edit', view.id)"
+                >
+                  <template #before>
+                    <i class="icon icon-edit" />
+                  </template>
+                  {{ t('configurableViews.bar.edit') }}
+                </rc-dropdown-item>
+                <rc-dropdown-item
+                  :data-testid="`configurable-views-rename-${ view.id }`"
+                  @click="openRename(view.id)"
+                >
+                  <template #before>
+                    <i class="menu-gutter" />
+                  </template>
+                  {{ t('configurableViews.bar.rename') }}
+                </rc-dropdown-item>
+                <rc-dropdown-item
+                  :data-testid="`configurable-views-duplicate-${ view.id }`"
+                  @click="$emit('duplicate', view.id)"
+                >
+                  <template #before>
+                    <i class="icon icon-copy" />
+                  </template>
+                  {{ t('configurableViews.bar.duplicate') }}
+                  <span class="menu-shortcut">{{ shortcuts.duplicate }}</span>
+                </rc-dropdown-item>
+              </div>
+            </template>
+          </rc-dropdown>
         </div>
       </div>
 

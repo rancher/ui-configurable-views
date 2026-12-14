@@ -2,7 +2,7 @@ import type { Ref } from 'vue';
 import type { VuexStore } from '@shell/types/store/vuex';
 import type { I18n } from '@shell/composables/useI18n';
 import {
-  saveView, deleteGeneratedView, isGeneratedView, approveDraft, discardDraft, DraftError, type PageKey
+  saveView, deleteGeneratedView, isGeneratedView, approveDraft, discardDraft, saveDraft, DraftError, type PageKey
 } from '../templating/template-engine';
 import {
   newId, newLayoutView, isStockView, BUILT_IN_STOCK_ID, orderKeyOf
@@ -39,11 +39,31 @@ export function useViewActions(
     editing, working, savedBaseline, activeViewId, pinnedView, saving, error, scopes, orgIds, orgViews, outdatedIds, views,
   } = pageViews;
 
-  /** Renamed in place on its tab. */
+  /** What Liz proposed, renamed: in the proposal itself, which stays one. */
+  async function renameProposal(view: View, name: string): Promise<void> {
+    saving.value = true;
+    error.value = '';
+
+    try {
+      await saveDraft(store, view.id, { ...clone(view), name });
+    } catch (e) {
+      error.value = e instanceof DraftError ? t('configurableViews.drafts.error.gone') : (e as Error)?.message || String(e);
+    } finally {
+      saving.value = false;
+    }
+  }
+
+  /** Renamed in place on its tab. What Liz proposed is renamed in the proposal itself. */
   async function renameStoredView(id: string, name: string): Promise<void> {
     const view = pageViews.viewById(id);
 
     if (!view || isStockView(view)) {
+      return;
+    }
+
+    if (view.draft) {
+      await renameProposal(view, name);
+
       return;
     }
 
@@ -78,6 +98,8 @@ export function useViewActions(
     delete copy.org;
     delete copy.from;
     delete copy.fromHash;
+    // A copy of what Liz proposed is a view of your own, not a second proposal
+    delete copy.draft;
     draft.views.push(copy);
 
     await pageViews.persist(draft, copy.id);

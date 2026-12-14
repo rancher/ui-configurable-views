@@ -1,10 +1,10 @@
 import type { VuexStore } from '@shell/types/store/vuex';
 import {
-  appliedViewScopes, approveDraft, canApproveWidgets, discardDraft, DraftError, generatedViews, generatedWidgets, getPageConfig, isTemplatingEnabled, saveView,
+  appliedViewScopes, approveDraft, canApproveWidgets, discardDraft, DraftError, generatedViews, generatedWidgets, getPageConfig, isTemplatingEnabled, saveDraft, saveView,
   setWidgetApproval, toggleTemplating, viewsOffInUrl, widgetApprovals, fetchWidgetChanges
 } from '@pkg/configurable-views/templating/template-engine';
 import { PREF_ENABLED, PREF_VIEWS } from '@pkg/configurable-views/templating/user-prefs';
-import type { PageViews } from '@pkg/configurable-views/templating/types';
+import type { PageViews, View } from '@pkg/configurable-views/templating/types';
 
 const MARKER = 'templates.rancher.io/ai-templating';
 
@@ -372,6 +372,34 @@ describe('views Liz proposed', () => {
     await expect(approveDraft(gone.store, 'draft:liz-view-new')).rejects.toStrictEqual(new DraftError('gone'));
     await expect(approveDraft(targetGone.store, 'draft:liz-view-platform-change')).rejects.toStrictEqual(new DraftError('targetGone'));
     expect([...gone.saved, ...targetGone.saved, ...targetGone.removed]).toStrictEqual([]);
+  });
+
+  it('writes a proposal edited by hand back into it, still a proposal of the same change, with no id of the page\'s', async() => {
+    const { store, saved, removed } = draftStore([platform, change]);
+    const [shown] = appliedViewScopes(store.getters, 'home').drafts;
+
+    await saveDraft(store, shown.id, { ...shown, name: 'Platform, by hand' });
+
+    expect(saved.map((cm) => [cm.metadata.name, cm.metadata.labels['templates.rancher.io/type'], cm.data.replaces])).toStrictEqual([
+      ['liz-view-platform-change', 'view-draft', 'liz-view-platform'],
+    ]);
+
+    const view = JSON.parse(saved[0].data.view);
+
+    expect([view.name, view.id, view.draft]).toStrictEqual(['Platform, by hand', undefined, undefined]);
+    expect(view.widgets.map((w: { widget: { kind: string } }) => w.widget.kind)).toStrictEqual(['statusCards']);
+    expect(removed).toStrictEqual([]);
+  });
+
+  it('refuses to write a proposal that is gone, and never writes a published view by mistake', async() => {
+    const { store, saved } = draftStore([platform]);
+    const view = {
+      id: 'draft:liz-view-platform', name: 'Platform', gap: 0, pad: 0, widgets: []
+    } as unknown as View;
+
+    await expect(saveDraft(store, 'draft:liz-view-new', view)).rejects.toStrictEqual(new DraftError('gone'));
+    await expect(saveDraft(store, 'draft:liz-view-platform', view)).rejects.toStrictEqual(new DraftError('gone'));
+    expect(saved).toStrictEqual([]);
   });
 
   it('throws a proposal away, and never a published view by mistake', async() => {

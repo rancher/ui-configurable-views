@@ -182,6 +182,148 @@ describe('usePageViews and what Liz proposed', () => {
   });
 });
 
+describe('editing what Liz proposed', () => {
+  const MARKER = 'templates.rancher.io/ai-templating';
+  const PROPOSAL = 'draft:liz-view-new';
+
+  // The page with one proposal of Liz's and none of this person's own views. What is written is kept to
+  // read back: into a proposal through the copy the store hands back to change and save, and into this
+  // person's account through their preferences.
+  function page() {
+    const maps = [{
+      metadata: {
+        name: 'liz-view-new', namespace: 'default', labels: { [MARKER]: 'true', 'templates.rancher.io/type': 'view-draft' }
+      },
+      data: {
+        page: 'home',
+        view: JSON.stringify({
+          name:    'New',
+          widgets: [{
+            type: 'widget', colSpan: 12, widget: { kind: 'banner', title: 'one' }
+          }]
+        })
+      },
+    }];
+    const proposed: { name: string; view: Record<string, unknown> }[] = [];
+    const dispatch = jest.fn((action: string, payload?: { resource?: unknown }) => {
+      if (action !== 'management/clone') {
+        return Promise.resolve(undefined);
+      }
+
+      const copy = JSON.parse(JSON.stringify(payload?.resource));
+
+      copy.save = () => {
+        proposed.push({ name: copy.metadata.name, view: JSON.parse(copy.data.view) });
+
+        return Promise.resolve();
+      };
+
+      return Promise.resolve(copy);
+    });
+    const store = {
+      dispatch,
+      commit:  jest.fn(),
+      getters: {
+        'management/schemaFor': () => ({}),
+        'management/byId':      (_type: string, id: string) => maps.find((m) => `default/${ m.metadata.name }` === id),
+        'management/all':       () => maps,
+        'prefs/get':            () => ({}),
+      },
+    } as unknown as VuexStore;
+    const t = ((key: string) => key) as never;
+    const views = usePageViews({ page: 'home' }, store, (key: string) => key);
+    const actions = useViewActions(views, { page: 'home', title: 'Home' }, store, t, jest.fn().mockResolvedValue(true), ref(null), jest.fn());
+    const edit = useEditSession(views, {
+      page: 'home', title: 'Home', firstViewName: 'First'
+    }, store, t, jest.fn().mockResolvedValue(true));
+    const written = (): PageViews | undefined => (dispatch.mock.calls.filter(([action]) => action === 'prefs/set').pop()?.[1] as { value: { home?: PageViews } } | undefined)?.value.home;
+
+    return {
+      views, actions, edit, written, proposed, maps
+    };
+  }
+
+  it('edits a proposal as it is, under its own id, and saves it back into the proposal - not into your account', async() => {
+    const {
+      views, edit, written, proposed
+    } = page();
+
+    views.setActiveView(PROPOSAL);
+    edit.enterEdit();
+    expect(views.activeViewId.value).toBe(PROPOSAL);
+
+    edit.renameView('By hand');
+    await edit.save();
+
+    expect(proposed.map((p) => [p.name, p.view.name, p.view.id, p.view.draft])).toStrictEqual([['liz-view-new', 'By hand', undefined, undefined]]);
+    expect(written()).toBeUndefined();
+    expect([views.editing.value, views.activeViewId.value]).toStrictEqual([false, PROPOSAL]);
+  });
+
+  it('writes a view of your own started beside it into your account, and the proposal only into the proposal', async() => {
+    const {
+      views, edit, written, proposed
+    } = page();
+
+    views.setActiveView(PROPOSAL);
+    edit.enterEdit();
+    edit.renameView('By hand');
+    edit.newView();
+    await edit.save();
+
+    expect(proposed.map((p) => p.view.name)).toStrictEqual(['By hand']);
+    expect(written()?.views.map((v) => [v.name, 'draft' in v])).toStrictEqual([['configurableViews.page.untitled', false]]);
+  });
+
+  it('keeps the proposal as it was when the edits are saved as a view of your own, which is no proposal', async() => {
+    const {
+      views, edit, written, proposed
+    } = page();
+
+    views.setActiveView(PROPOSAL);
+    edit.enterEdit();
+    edit.renameView('Mine now');
+    await edit.saveAsNewView();
+
+    expect(proposed).toStrictEqual([]);
+    expect(written()?.views.map((v) => [v.id.startsWith('draft:'), 'draft' in v])).toStrictEqual([[false, false]]);
+  });
+
+  it('says so, and keeps the edits, when the proposal was approved or discarded meanwhile', async() => {
+    const {
+      views, edit, written, maps
+    } = page();
+
+    views.setActiveView(PROPOSAL);
+    edit.enterEdit();
+    edit.renameView('By hand');
+    maps.splice(0);
+    await edit.save();
+
+    expect(views.error.value).toBe('configurableViews.drafts.error.gone');
+    expect([views.editing.value, views.workingView()?.name]).toStrictEqual([true, 'By hand']);
+    expect(written()).toBeUndefined();
+  });
+
+  it('renames a proposal from its tab in the proposal itself', async() => {
+    const { actions, written, proposed } = page();
+
+    await actions.renameStoredView(PROPOSAL, 'Renamed');
+
+    expect(proposed.map((p) => [p.name, p.view.name])).toStrictEqual([['liz-view-new', 'Renamed']]);
+    expect(written()).toBeUndefined();
+  });
+
+  it('copies a proposal as a view of your own, no longer a proposal', async() => {
+    const { actions, written, proposed } = page();
+
+    await actions.duplicateView(PROPOSAL);
+
+    expect(proposed).toStrictEqual([]);
+    expect(written()?.views.map((v) => [v.id.startsWith('draft:'), 'draft' in v])).toStrictEqual([[false, false]]);
+  });
+});
+
 describe('your copy of a published view', () => {
   const MARKER = 'templates.rancher.io/ai-templating';
   const PUBLISHED = 'cm:liz-view-platform';
