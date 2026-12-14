@@ -455,8 +455,11 @@ const barListeners = {
     margin:    8px 20px 0;
   }
 
+  // The Banner is `width: 100%` of its own, so with side margins it ran 20px past the page and
+  // scrolled it sideways; `auto` fits it between the margins, in line with the grid.
   &__draft {
     margin: 12px 20px 0;
+    width:  auto;
   }
 
   &__draft-body {
