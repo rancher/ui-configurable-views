@@ -148,6 +148,19 @@ describe('usePageViews and what Liz proposed', () => {
     expect(mockReplace).toHaveBeenCalledWith({ query: { keep: 'this' } });
   });
 
+  it('counts each view a link opened, which the page shows with its tab', async() => {
+    const page = viewsWith([proposal]);
+
+    await page.load();
+    expect(page.linkOpens.value).toBe(0);
+
+    mockRoute.query = { view: 'draft:liz-view-new' };
+    const linked = viewsWith([proposal]);
+
+    await linked.load();
+    expect(linked.linkOpens.value).toBe(1);
+  });
+
   it('opens the published view for a link to a proposal approved since', async() => {
     mockRoute.query = { view: 'draft:liz-view-new' };
     const page = viewsWith([cm('liz-view-new', 'view', { name: 'New', widgets: [] })]);

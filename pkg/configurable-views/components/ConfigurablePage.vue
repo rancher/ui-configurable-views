@@ -168,6 +168,14 @@ const barProps = computed(() => ({
 
 loadViewBar(store);
 
+// A link that opens a view - Liz's "Open the proposal" - opens it with its tab: the bar shows, for this
+// visit, though it was hidden. The choice to hide it stays as it was, and the header button hides it again.
+watch(pageViews.linkOpens, (opens) => {
+  if (opens) {
+    viewBarVisible.value = true;
+  }
+}, { immediate: true });
+
 // Hidden until asked for from the header, but always there while editing: its buttons are the way out,
 // so the header's toggle is locked until the editor closes.
 const showBar = computed(() => templatingEnabled.value && (viewBarVisible.value || editing.value));

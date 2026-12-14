@@ -11,6 +11,7 @@ import { toggleViewBar, viewBarLocked, viewBarVisible } from './composables/useV
 import { forgetClusterStores } from './composables/useClusterStore';
 import { pagedStores } from './templating/table-paging';
 import { keepStockPages, unmarkStockRoutes, type RouteSource } from './templating/stock-pages';
+import { followViewLinks, type LinkRouter } from './templating/view-links';
 
 /** What a header action runs with as `this`: the header, with the store and the shell API on it. */
 interface HeaderContext {
@@ -40,8 +41,8 @@ const toggleViews: Action = {
 
 /** What the shell hands an extension as it starts it, beside the plugin: the parts read here. */
 interface InitContext {
-  app?: { router?: RouteSource };
-  store?: { $router?: RouteSource };
+  app?: { router?: RouteSource & LinkRouter };
+  store?: { $router?: RouteSource & LinkRouter };
 }
 
 /** Init the package */
@@ -68,7 +69,9 @@ export default function(plugin: IPlugin, context?: InitContext): void {
   // resolves. Neither page leaves Rancher's own behind: each can show it, as one of its views - the
   // page as the running Rancher has it, kept from its router before these routes replace it (see
   // stock-pages). And the routes stay Rancher's, not marked as the package's.
-  keepStockPages(context?.app?.router || context?.store?.$router);
+  const router = context?.app?.router || context?.store?.$router;
+
+  keepStockPages(router);
   plugin.setHomePage(Home);
   plugin.addRoute('default', {
     name:      'c-cluster-explorer',
@@ -76,6 +79,12 @@ export default function(plugin: IPlugin, context?: InitContext): void {
     component: ClusterDashboard,
   });
   unmarkStockRoutes(plugin);
+
+  // A link to a view - Liz's "Open the proposal" - opens it here, on its page, rather than in a new tab
+  // (see view-links). Until the package is unloaded.
+  const stopViewLinks = followViewLinks(router);
+
+  plugin.addUninstallHook(() => stopViewLinks());
 
   // The view bar is hidden until asked for: a header button on each configurable page shows and
   // hides it, and Shift + V does the same - V for views, Shift and a letter as the shell's own page
