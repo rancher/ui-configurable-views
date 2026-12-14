@@ -3,6 +3,9 @@
 **Build your own views of the Rancher Home page and cluster dashboard.**
 
 ### Overview
+
+> Prime users get first look at this experimental extension and we would love feedback on improvements, bugs and interesting use cases via GitHub issues over at https://github.com/rancher/dashboard or via Customer Success Managers.
+
 Configurable Views lets you arrange the Home page and each cluster's dashboard from widgets: tables of any resource, cluster summaries and capacity, events, alerts, metrics, links, banners and tabs. A page can have several views, and the views bar switches between them. Your own views are saved to your account, and administrators can also publish views.
 
 The views bar stays hidden until you open it from the header button or with **Shift+V**. You can switch Configurable Views off for yourself at any time, and Rancher's own pages show again.
