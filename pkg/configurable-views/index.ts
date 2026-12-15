@@ -11,6 +11,7 @@ import { toggleViewBar, viewBarLocked, viewBarVisible } from './composables/useV
 import { forgetClusterStores } from './composables/useClusterStore';
 import { pagedStores } from './templating/table-paging';
 import { keepStockPages, unmarkStockRoutes, type RouteSource } from './templating/stock-pages';
+import { REGISTERED_WIDGET_KINDS, REGISTERED_WIDGET_PREFIX, registeredWidget } from './components/widgets/registered';
 
 /** What a header action runs with as `this`: the header, with the store and the shell API on it. */
 interface HeaderContext {
@@ -51,6 +52,9 @@ export default function(plugin: IPlugin, context?: InitContext): void {
   plugin.metadata = require('./package.json');
 
   plugin.addProduct(product, pages);
+
+  // Each widget, for other extensions to draw - the AI assistant, in a view it builds at runtime.
+  REGISTERED_WIDGET_KINDS.forEach((kind) => plugin.register('component', `${ REGISTERED_WIDGET_PREFIX }${ kind }`, registeredWidget(kind)));
 
   // A widget's table is paged wherever the type's own list is (see table-paging).
   plugin.enableServerSidePagination(pagedStores);

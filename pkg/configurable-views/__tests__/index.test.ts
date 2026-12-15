@@ -30,6 +30,7 @@ describe('extension: configurable-views', () => {
       addAction:                  jest.fn(),
       setHomePage:                jest.fn(),
       enableServerSidePagination: jest.fn(),
+      register:                   jest.fn(),
       metadata:                   {},
     };
 
@@ -37,6 +38,13 @@ describe('extension: configurable-views', () => {
 
     return plugin;
   }
+
+  it('registers each widget for other extensions to draw, by kind', async() => {
+    const plugin = await initialize();
+    const names = plugin.register.mock.calls.filter(([type]) => type === 'component').map(([, name]) => name);
+
+    expect(names).toStrictEqual(expect.arrayContaining(['configurable-views-widget-table', 'configurable-views-widget-statusCards']));
+  });
 
   it('makes the Home configurable through the extension API', async() => {
     const plugin = await initialize();

@@ -70,6 +70,8 @@ export interface WidgetSpec {
    * Rancher's has Rancher's own types (clusters, users, Fleet) and the local cluster's resources.
    */
   fromCluster?: boolean;
+  /** A Table: only the rows of this namespace. Unset, every namespace's. */
+  namespace?: string;
   /** Rows per page of the events list; 0 means the default. */
   limit: number;
   /**
