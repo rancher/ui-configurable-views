@@ -22,8 +22,8 @@ jest.mock('@pkg/configurable-views/templating/table-paging', () => ({
   pageLikeItsList:    (...args: unknown[]) => mockPageLikeItsList(...args),
 }));
 
-// The page the dialog opens on: a cluster's dashboard, unless a test says the Home (`_`, the blank cluster)
-const mockRoute = { params: { cluster: 'c-2' } };
+// The page the dialog opens on: a cluster's dashboard, unless a test says the Home, whose route has no cluster
+const mockRoute: { params: { cluster?: string } } = { params: { cluster: 'c-2' } };
 
 jest.mock('vue-router', () => ({ useRoute: () => mockRoute }));
 
@@ -54,7 +54,7 @@ const firstPage = {
 
 describe('the widget settings dialog', () => {
   beforeEach(() => {
-    mockRoute.params.cluster = 'c-2';
+    mockRoute.params = { cluster: 'c-2' };
     paged = false;
     mockPageOfClusters.mockReset().mockResolvedValue({
       page: [ONE], pages: 1, total: 1
@@ -152,12 +152,24 @@ describe('the widget settings dialog', () => {
     expect(mockPageOfClusters).not.toHaveBeenCalled();
   });
 
+  // The hint under the Cluster field
+  const hint = (wrapper: ReturnType<typeof open>) => wrapper.find('.wsm__hint').text();
+
+  it('says on a cluster\'s dashboard that a widget can follow the page\'s cluster', async() => {
+    const table = open({
+      kind: 'table', resource: 'pod', fromCluster: false, cluster: ''
+    });
+    const events = open({ kind: 'clusterEvents', cluster: '' });
+
+    await flushPromises();
+
+    expect([hint(table), hint(events)]).toStrictEqual(['configurableViews.widgetSettings.tableClusterHint', 'configurableViews.widgetSettings.clusterHint']);
+  });
+
   describe('on the Home, which has no cluster', () => {
     beforeEach(() => {
-      mockRoute.params.cluster = '_';
+      mockRoute.params = {};
     });
-
-    const hint = (wrapper: ReturnType<typeof open>) => wrapper.find('.wsm__hint').text();
 
     it('offers a table Rancher or a cluster, not the page\'s, and says nothing of it', async() => {
       const wrapper = open({
@@ -181,7 +193,7 @@ describe('the widget settings dialog', () => {
 
       expect(clusterChoices(events)).toStrictEqual(['c-1']);
       expect([clusterField(events).props('value'), clusterField(table).props('value')]).toStrictEqual(['', '']);
-      expect(clusterField(events).props('placeholder')).toContain('configurableViews.widgetSettings.pickCluster');
+      expect(clusterField(events).props('placeholder')).toContain('configurableViews.widgetSettings.selectCluster');
       expect(hint(events)).toBe('configurableViews.widgetSettings.clusterHintNoPage');
     });
 

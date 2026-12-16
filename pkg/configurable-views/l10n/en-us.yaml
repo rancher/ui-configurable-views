@@ -269,7 +269,7 @@ configurableViews:
     pageCluster: This page’s cluster
     clusterHint: One cluster per widget. “This page’s cluster” shows whichever cluster’s dashboard it is placed on — the Home has none, so pick one here.
     clusterHintNoPage: One cluster per widget. This page has no cluster of its own, so pick the one it shows.
-    pickCluster: Pick a cluster
+    selectCluster: Select a cluster
     rancher: Rancher (global)
     tableClusterHint: “Rancher” reads Rancher’s own types — clusters, users, Fleet — and the local cluster’s resources. A cluster reads that cluster’s own. “This page’s cluster” reads whichever cluster’s dashboard it is placed on; the Home has none, so pick one there.
     tableClusterHintNoPage: “Rancher” reads Rancher’s own types — clusters, users, Fleet — and the local cluster’s resources. A cluster reads that cluster’s own.

@@ -279,7 +279,7 @@ onBeforeUnmount(() => {
             :get-option-label="labelOf"
             option-key="value"
             :searchable="true"
-            :placeholder="t('configurableViews.widgetSettings.pickCluster')"
+            :placeholder="t('configurableViews.widgetSettings.selectCluster')"
             data-testid="configurable-views-widget-cluster"
           />
           <p class="wsm__hint">
