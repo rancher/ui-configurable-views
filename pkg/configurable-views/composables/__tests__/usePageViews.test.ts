@@ -1,5 +1,5 @@
 import type { VuexStore } from '@shell/types/store/vuex';
-import { reactive, ref } from 'vue';
+import { nextTick, reactive, ref } from 'vue';
 import { contentHash, copyOf, followPublished, usePageViews } from '@pkg/configurable-views/composables/usePageViews';
 import { useViewActions } from '@pkg/configurable-views/composables/useViewActions';
 import { useEditSession } from '@pkg/configurable-views/composables/useEditSession';
@@ -148,17 +148,27 @@ describe('usePageViews and what Liz proposed', () => {
     expect(mockReplace).toHaveBeenCalledWith({ query: { keep: 'this' } });
   });
 
-  it('counts each view a link opened, which the page shows with its tab', async() => {
+  it('counts each view a link opens, which the page shows with its tab - a second link on the same page too', async() => {
     const page = viewsWith([proposal]);
 
     await page.load();
     expect(page.linkOpens.value).toBe(0);
 
-    mockRoute.query = { view: 'draft:liz-view-new' };
+    // The URL, as a link changes it while the page is open
+    const query = reactive<Record<string, string>>({ view: 'draft:liz-view-new' });
+
+    mockRoute.query = query;
     const linked = viewsWith([proposal]);
 
     await linked.load();
     expect(linked.linkOpens.value).toBe(1);
+
+    // The page took the link out of the URL; the next link puts one back
+    delete query.view;
+    await nextTick();
+    query.view = 'draft:liz-view-new';
+    await nextTick();
+    expect(linked.linkOpens.value).toBe(2);
   });
 
   it('opens the published view for a link to a proposal approved since', async() => {

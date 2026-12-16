@@ -10,7 +10,7 @@ import ViewBar from './ViewBar.vue';
 import EditViewSidebar from './EditViewSidebar.vue';
 import WidgetSettingsModal from './WidgetSettingsModal.vue';
 import { useConfirm } from '../composables/useConfirm';
-import { loadViewBar, viewBarLocked, viewBarVisible } from '../composables/useViewBarVisibility';
+import { loadViewBar, showViewBarForLinks, viewBarLocked, viewBarVisible } from '../composables/useViewBarVisibility';
 import { usePageViews } from '../composables/usePageViews';
 import { useEditSession } from '../composables/useEditSession';
 import { useViewActions } from '../composables/useViewActions';
@@ -168,13 +168,8 @@ const barProps = computed(() => ({
 
 loadViewBar(store);
 
-// A link that opens a view - Liz's "Open the proposal" - opens it with its tab: the bar shows, for this
-// visit, though it was hidden. The choice to hide it stays as it was, and the header button hides it again.
-watch(pageViews.linkOpens, (opens) => {
-  if (opens) {
-    viewBarVisible.value = true;
-  }
-}, { immediate: true });
+// A link that opens a view - Liz's "Open the proposal" - opens it with its tab (see showViewBarForLinks)
+showViewBarForLinks(pageViews.linkOpens);
 
 // Hidden until asked for from the header, but always there while editing: its buttons are the way out,
 // so the header's toggle is locked until the editor closes.
