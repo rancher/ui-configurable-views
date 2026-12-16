@@ -1,5 +1,6 @@
 import { mount } from '@vue/test-utils';
 import ViewBar from '@pkg/configurable-views/components/ViewBar.vue';
+import ViewTab from '@pkg/configurable-views/components/ViewTab.vue';
 import type { View } from '@pkg/configurable-views/templating/types';
 
 describe('the bar and what Liz proposed', () => {
@@ -27,6 +28,11 @@ describe('the bar and what Liz proposed', () => {
       },
     });
   }
+
+  // A tab moved to is scrolled into sight, which jsdom cannot do
+  beforeAll(() => {
+    Element.prototype.scrollIntoView = jest.fn();
+  });
 
   const item = (wrapper: ReturnType<typeof bar>, action: string, id: string) => wrapper.find(`[data-testid="configurable-views-${ action }-${ id }"]`);
 
@@ -57,6 +63,38 @@ describe('the bar and what Liz proposed', () => {
     await input.trigger('keydown', { key: 'Enter' });
 
     expect(wrapper.emitted('rename-view')).toStrictEqual([[proposal.id, 'Renamed']]);
+  });
+
+  it('draws the views and the proposals with one tab', () => {
+    const wrapper = bar({ views: [view('mine'), view('other')], drafts: [proposal] });
+
+    expect(wrapper.findAllComponents(ViewTab).map((tab) => tab.props('view').id)).toStrictEqual(['mine', 'other', proposal.id]);
+  });
+
+  it('is a toolbar of views and a group of proposals, the open one pressed, with no tab list to hold their menu buttons', () => {
+    const wrapper = bar({
+      views: [view('mine'), view('other')], drafts: [proposal], activeId: 'other'
+    });
+    const pressed = (id: string) => wrapper.find(`[data-testid$="-${ id }"] .vbar__view`).attributes('aria-pressed');
+
+    expect(wrapper.find('[role="toolbar"]').attributes('aria-label')).toContain('configurableViews.bar.tabsLabel');
+    expect(wrapper.find('[role="group"]').attributes('aria-label')).toContain('configurableViews.drafts.label');
+    expect(wrapper.findAll('[role="tablist"], [role="tab"]')).toHaveLength(0);
+    expect(['mine', 'other', proposal.id].map(pressed)).toStrictEqual(['false', 'true', 'false']);
+  });
+
+  it('moves between the views with the arrow keys, one of them in the tab order', async() => {
+    const wrapper = bar({
+      views: [view('mine'), view('other')], drafts: [proposal], activeId: 'mine'
+    });
+    const button = (id: string) => wrapper.find(`[data-testid$="-${ id }"] .vbar__view`);
+
+    expect(['mine', 'other', proposal.id].map((id) => button(id).attributes('tabindex'))).toStrictEqual(['0', '-1', undefined]);
+
+    await button('mine').trigger('keydown', { key: 'ArrowRight' });
+    await button(proposal.id).trigger('keydown', { key: 'ArrowRight' });
+
+    expect(wrapper.emitted('select')).toStrictEqual([['other']]);
   });
 
   it('says where the changes go while a proposal is edited', () => {

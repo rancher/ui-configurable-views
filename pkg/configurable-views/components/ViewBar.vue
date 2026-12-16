@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import {
-  computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type ComponentPublicInstance
+  computed, nextTick, onBeforeUnmount, onMounted, ref, watch
 } from 'vue';
 import { useStore } from 'vuex';
 import { useI18n } from '@shell/composables/useI18n';
-import { isMac, shortcutLabel } from '@shell/utils/platform';
 import { RcButton } from '@components/RcButton';
-import { RcDropdown, RcDropdownItem, RcDropdownSeparator, RcDropdownTrigger } from '@components/RcDropdown';
+import { RcDropdownItem, RcDropdownSeparator } from '@components/RcDropdown';
+import ViewTab from './ViewTab.vue';
 import { useDragReorder } from '../composables/useDragReorder';
 import { isStockView } from '../templating/view-model';
 import type { View } from '../templating/types';
@@ -103,23 +103,16 @@ const root = ref<HTMLElement | null>(null);
 
 const tabStrip = ref<HTMLElement | null>(null);
 
-/** Function refs, as there is a set per tab */
-const tabWraps = new Map<string, HTMLElement>();
+/** Every tab, the views' and the proposals', by its view's id: a function ref, as there is one per tab */
+const tabRefs = new Map<string, InstanceType<typeof ViewTab>>();
 
-const tabButtons = new Map<string, HTMLElement>();
-
-const renameInputs = new Map<string, HTMLInputElement>();
-
-const keepRef = <T, >(map: Map<string, T>, key: string, el: T | null) => {
-  if (el) {
-    map.set(key, el);
+const keepTab = (id: string, tab: unknown) => {
+  if (tab) {
+    tabRefs.set(id, tab as InstanceType<typeof ViewTab>);
   } else {
-    map.delete(key);
+    tabRefs.delete(id);
   }
 };
-
-/** A tab is a RcButton, and it is the button itself that is focused and scrolled to */
-const keepTabButton = (id: string, button: ComponentPublicInstance | null) => keepRef(tabButtons, id, (button?.$el as HTMLElement | undefined) || null);
 
 const renamingId = ref<string | null>(null);
 
@@ -137,8 +130,6 @@ let flashTimer: ReturnType<typeof setTimeout> | undefined;
 let flashFrame = 0;
 
 let tabScrollFrame = 0;
-
-const shortcuts = computed(() => ({ duplicate: shortcutLabel([isMac ? '⌘' : 'Ctrl', 'D']) }));
 
 /** A tab's view: one of the views, or one Liz proposed */
 const tabView = (id: string | null) => props.views.find((view) => view.id === id) || props.drafts.find((view) => view.id === id);
@@ -201,9 +192,11 @@ const focusableTabId = computed(() => (tabs.value.find((view) => view.id === pro
 /** Compared by bar, so the shortcut belongs to the bar the focus is in */
 const ownsTarget = (target: EventTarget | null) => !!root.value && target instanceof Node && root.value.contains(target);
 
-const tabWrap = (view: View) => tabWraps.get(view.id);
+/** A tab's box, which is what moves when the tabs are dragged */
+const tabWrap = (view: View) => tabRefs.get(view.id)?.$el as HTMLElement | undefined;
 
-const tabButton = (view: View) => tabButtons.get(view.id);
+/** A tab's button: what is focused and scrolled to */
+const tabButton = (view: View) => tabRefs.get(view.id)?.buttonEl() || undefined;
 
 /**
  * Measured once as the drag begins, relative to the list: measuring the live order swaps tabs back
@@ -348,13 +341,7 @@ const openRename = (id: string) => {
 
   renamingId.value = view.id;
   renameDraft.value = view.name;
-
-  nextTick(() => {
-    const input = renameInputs.get(view.id);
-
-    input?.focus();
-    input?.select();
-  });
+  tabRefs.get(view.id)?.focusName();
 };
 
 const commitRename = () => {
@@ -547,7 +534,11 @@ const viewBarScroll: Record<string, number> = {};
     :class="{ 'vbar--editing': editing }"
   >
     <!-- The views, to switch between. While editing they make way for the view being edited (see
-       vbar__title): you cannot switch away mid-edit without deciding what to do with your changes. -->
+       vbar__title): you cannot switch away mid-edit without deciding what to do with your changes.
+
+       A toolbar of buttons, the open view's pressed, not a list of tabs: each has its menu button beside
+       it, and a tab list may hold nothing but tabs. One of the views is in the tab order, and the arrow
+       keys move between them, as in any toolbar. -->
     <div
       v-if="!editing"
       ref="tabStrip"
@@ -558,189 +549,116 @@ const viewBarScroll: Record<string, number> = {};
         name="vbar-slot"
         class="vbar__list"
         :class="{ 'is-reordering': heldTabKey !== null }"
-        role="tablist"
+        role="toolbar"
         :aria-label="t('configurableViews.bar.tabsLabel')"
       >
-        <!-- One keyed slot per view, with the tab and the name boxes as branches INSIDE it. Keeping
-           the key on a stable wrapper is what stops Vue reusing a <button> as the <input> (or the
-           other way round) when the active view changes. -->
-        <div
+        <ViewTab
           v-for="view in tabs"
           :key="view.id"
-          :ref="(el) => keepRef(tabWraps, view.id, el as HTMLElement | null)"
-          class="vbar__slot"
-          :class="{
-            held: heldTabKey === view.id,
-            flash: flashTabId === view.id,
-            'vbar__slot--active': view.id === activeId,
-            'vbar__slot--field': renamingId === view.id,
-          }"
+          :ref="(tab) => keepTab(view.id, tab)"
+          v-model:rename-value="renameDraft"
+          :view="view"
+          :active="view.id === activeId"
+          :renaming="renamingId === view.id"
+          :editable="!isStock(view)"
+          :tab-stop="view.id === focusableTabId"
+          :class="{ held: heldTabKey === view.id, flash: flashTabId === view.id }"
           :data-testid="`configurable-views-tab-${ view.id }`"
           @mousedown="startTabDrag(view, $event)"
+          @select="$emit('select', view.id)"
+          @edit="$emit('edit', view.id)"
+          @rename="openRename(view.id)"
+          @duplicate="$emit('duplicate', view.id)"
+          @commit-rename="commitRename"
+          @cancel-rename="cancelRename"
+          @step="stepTab"
+          @edge="edgeTab"
         >
-          <input
-            v-if="renamingId === view.id"
-            :ref="(el) => keepRef(renameInputs, view.id, el as HTMLInputElement | null)"
-            v-model="renameDraft"
-            type="text"
-            class="vbar__name"
-            :aria-label="t('configurableViews.bar.viewName')"
-            data-testid="configurable-views-rename-input"
-            @keydown.enter.prevent="commitRename"
-            @keydown.esc.prevent="cancelRename"
-            @blur="commitRename"
-            @click.stop
-          >
-          <!-- The tab and its chevron are what the menu is placed against, so it opens under the tab,
-             lined up with its start, as the table views' menus do -->
-          <rc-dropdown
-            v-else
-            placement="bottom-start"
-            :distance="4"
-            :aria-label="t('configurableViews.bar.moreActions')"
-          >
-            <rc-button
-              :ref="(el) => keepTabButton(view.id, el as ComponentPublicInstance | null)"
-              variant="ghost"
-              size="small"
-              role="tab"
-              class="vbar__view"
-              :aria-selected="view.id === activeId"
-              :tabindex="view.id === focusableTabId ? 0 : -1"
-              @click="$emit('select', view.id)"
-              @keydown.left.prevent="stepTab(-1)"
-              @keydown.right.prevent="stepTab(1)"
-              @keydown.home.prevent="edgeTab('first')"
-              @keydown.end.prevent="edgeTab('last')"
+          <!-- Published, and - the dot - changed since, with changes to publish -->
+          <template #marker>
+            <span
+              v-if="isPublished(view)"
+              v-clean-tooltip="publishedTooltip(view)"
+              class="vbar__shared"
+              :aria-label="publishedTooltip(view)"
+              data-testid="configurable-views-tab-shared"
             >
-              <!-- Published, and - the dot - changed since, with changes to publish -->
+              <i class="icon icon-groups" />
               <span
-                v-if="isPublished(view)"
-                v-clean-tooltip="publishedTooltip(view)"
-                class="vbar__shared"
-                :aria-label="publishedTooltip(view)"
-                data-testid="configurable-views-tab-shared"
-              >
-                <i class="icon icon-groups" />
-                <span
-                  v-if="changedIds.includes(view.id)"
-                  class="vbar__changed"
-                  data-testid="configurable-views-tab-changed"
-                />
-              </span>
-              {{ view.name }}
-            </rc-button>
+                v-if="changedIds.includes(view.id)"
+                class="vbar__changed"
+                data-testid="configurable-views-tab-changed"
+              />
+            </span>
+          </template>
 
-            <rc-dropdown-trigger
-              variant="ghost"
-              size="small"
-              class="vbar__caret"
-              :aria-label="t('configurableViews.bar.menuFor', { name: view.name })"
-              :data-testid="`configurable-views-tab-menu-${ view.id }`"
+          <template #menu>
+            <rc-dropdown-item
+              :class="{ selected: isDefaultTab(view) }"
+              :data-testid="`configurable-views-set-default-${ view.id }`"
+              @click="setDefaultView(view)"
             >
-              <i class="icon icon-chevron-down" />
-            </rc-dropdown-trigger>
+              <template #before>
+                <i class="menu-gutter" />
+              </template>
+              {{ t('configurableViews.bar.setDefault') }}
+              <i
+                v-if="isDefaultTab(view)"
+                class="icon icon-checkmark menu-check"
+              />
+            </rc-dropdown-item>
 
-            <template #dropdownCollection>
-              <div class="menu-panel">
-                <rc-dropdown-item
-                  v-if="!isStock(view)"
-                  :data-testid="`configurable-views-edit-${ view.id }`"
-                  @click="$emit('edit', view.id)"
-                >
-                  <template #before>
-                    <i class="icon icon-edit" />
-                  </template>
-                  {{ t('configurableViews.bar.edit') }}
-                </rc-dropdown-item>
-                <rc-dropdown-item
-                  v-if="!isStock(view)"
-                  :data-testid="`configurable-views-rename-${ view.id }`"
-                  @click="openRename(view.id)"
-                >
-                  <template #before>
-                    <i class="menu-gutter" />
-                  </template>
-                  {{ t('configurableViews.bar.rename') }}
-                </rc-dropdown-item>
-                <rc-dropdown-item
-                  :data-testid="`configurable-views-duplicate-${ view.id }`"
-                  @click="$emit('duplicate', view.id)"
-                >
-                  <template #before>
-                    <i class="icon icon-copy" />
-                  </template>
-                  {{ t('configurableViews.bar.duplicate') }}
-                  <span class="menu-shortcut">{{ shortcuts.duplicate }}</span>
-                </rc-dropdown-item>
-                <rc-dropdown-item
-                  :class="{ selected: isDefaultTab(view) }"
-                  :data-testid="`configurable-views-set-default-${ view.id }`"
-                  @click="setDefaultView(view)"
-                >
-                  <template #before>
-                    <i class="menu-gutter" />
-                  </template>
-                  {{ t('configurableViews.bar.setDefault') }}
-                  <i
-                    v-if="isDefaultTab(view)"
-                    class="icon icon-checkmark menu-check"
-                  />
-                </rc-dropdown-item>
-
-                <template v-if="!isStock(view)">
-                  <rc-dropdown-separator />
-                  <!-- One or the other: a view is published, or it is not. Your copy of a published
-                     view can also send its changes to everyone, while it has any. -->
-                  <rc-dropdown-item
-                    v-if="!isPublished(view)"
-                    :data-testid="`configurable-views-publish-${ view.id }`"
-                    @click="$emit('publish', view.id)"
-                  >
-                    <template #before>
-                      <i class="icon icon-groups" />
-                    </template>
-                    {{ t('configurableViews.bar.publish') }}
-                  </rc-dropdown-item>
-                  <rc-dropdown-item
-                    v-if="changedIds.includes(view.id)"
-                    :data-testid="`configurable-views-publish-changes-${ view.id }`"
-                    @click="$emit('publish', view.id)"
-                  >
-                    <template #before>
-                      <i class="icon icon-groups" />
-                    </template>
-                    {{ t('configurableViews.bar.publishChanges') }}
-                  </rc-dropdown-item>
-                  <rc-dropdown-item
-                    v-if="isPublished(view)"
-                    :data-testid="`configurable-views-unpublish-${ view.id }`"
-                    @click="$emit('unpublish', view.id)"
-                  >
-                    <template #before>
-                      <i class="menu-gutter" />
-                    </template>
-                    {{ t('configurableViews.bar.unpublish') }}
-                  </rc-dropdown-item>
+            <template v-if="!isStock(view)">
+              <rc-dropdown-separator />
+              <!-- One or the other: a view is published, or it is not. Your copy of a published
+                 view can also send its changes to everyone, while it has any. -->
+              <rc-dropdown-item
+                v-if="!isPublished(view)"
+                :data-testid="`configurable-views-publish-${ view.id }`"
+                @click="$emit('publish', view.id)"
+              >
+                <template #before>
+                  <i class="icon icon-groups" />
                 </template>
-
-                <!-- A published view is everyone's: it is unpublished, not deleted -->
-                <template v-if="!isStock(view) && !view.org">
-                  <rc-dropdown-separator />
-                  <rc-dropdown-item
-                    :data-testid="`configurable-views-delete-${ view.id }`"
-                    @click="$emit('delete', view.id)"
-                  >
-                    <template #before>
-                      <i class="icon icon-trash" />
-                    </template>
-                    {{ t('configurableViews.bar.delete') }}
-                  </rc-dropdown-item>
+                {{ t('configurableViews.bar.publish') }}
+              </rc-dropdown-item>
+              <rc-dropdown-item
+                v-if="changedIds.includes(view.id)"
+                :data-testid="`configurable-views-publish-changes-${ view.id }`"
+                @click="$emit('publish', view.id)"
+              >
+                <template #before>
+                  <i class="icon icon-groups" />
                 </template>
-              </div>
+                {{ t('configurableViews.bar.publishChanges') }}
+              </rc-dropdown-item>
+              <rc-dropdown-item
+                v-if="isPublished(view)"
+                :data-testid="`configurable-views-unpublish-${ view.id }`"
+                @click="$emit('unpublish', view.id)"
+              >
+                <template #before>
+                  <i class="menu-gutter" />
+                </template>
+                {{ t('configurableViews.bar.unpublish') }}
+              </rc-dropdown-item>
             </template>
-          </rc-dropdown>
-        </div>
+
+            <!-- A published view is everyone's: it is unpublished, not deleted -->
+            <template v-if="!isStock(view) && !view.org">
+              <rc-dropdown-separator />
+              <rc-dropdown-item
+                :data-testid="`configurable-views-delete-${ view.id }`"
+                @click="$emit('delete', view.id)"
+              >
+                <template #before>
+                  <i class="icon icon-trash" />
+                </template>
+                {{ t('configurableViews.bar.delete') }}
+              </rc-dropdown-item>
+            </template>
+          </template>
+        </ViewTab>
       </TransitionGroup>
 
       <!-- What Liz proposed: a group of its own after the views, as none of them is ordered or made the
@@ -749,95 +667,29 @@ const viewBarScroll: Record<string, number> = {};
       <div
         v-if="drafts.length"
         class="vbar__list vbar__drafts"
-        role="tablist"
+        role="group"
         :aria-label="t('configurableViews.drafts.label')"
       >
-        <div
+        <ViewTab
           v-for="view in drafts"
           :key="view.id"
-          class="vbar__slot"
-          :class="{
-            'vbar__slot--active': view.id === activeId,
-            'vbar__slot--field': renamingId === view.id,
-          }"
+          :ref="(tab) => keepTab(view.id, tab)"
+          v-model:rename-value="renameDraft"
+          :view="view"
+          :active="view.id === activeId"
+          :renaming="renamingId === view.id"
           :data-testid="`configurable-views-draft-${ view.id }`"
+          @select="$emit('select', view.id)"
+          @edit="$emit('edit', view.id)"
+          @rename="openRename(view.id)"
+          @duplicate="$emit('duplicate', view.id)"
+          @commit-rename="commitRename"
+          @cancel-rename="cancelRename"
         >
-          <input
-            v-if="renamingId === view.id"
-            :ref="(el) => keepRef(renameInputs, view.id, el as HTMLInputElement | null)"
-            v-model="renameDraft"
-            type="text"
-            class="vbar__name"
-            :aria-label="t('configurableViews.bar.viewName')"
-            data-testid="configurable-views-rename-input"
-            @keydown.enter.prevent="commitRename"
-            @keydown.esc.prevent="cancelRename"
-            @blur="commitRename"
-            @click.stop
-          >
-          <rc-dropdown
-            v-else
-            placement="bottom-start"
-            :distance="4"
-            :aria-label="t('configurableViews.bar.moreActions')"
-          >
-            <rc-button
-              :ref="(el) => keepTabButton(view.id, el as ComponentPublicInstance | null)"
-              variant="ghost"
-              size="small"
-              role="tab"
-              class="vbar__view"
-              :aria-selected="view.id === activeId"
-              @click="$emit('select', view.id)"
-            >
-              <span class="vbar__proposed">{{ t('configurableViews.drafts.pill') }}</span>
-              {{ view.name }}
-            </rc-button>
-
-            <rc-dropdown-trigger
-              variant="ghost"
-              size="small"
-              class="vbar__caret"
-              :aria-label="t('configurableViews.bar.menuFor', { name: view.name })"
-              :data-testid="`configurable-views-tab-menu-${ view.id }`"
-            >
-              <i class="icon icon-chevron-down" />
-            </rc-dropdown-trigger>
-
-            <template #dropdownCollection>
-              <div class="menu-panel">
-                <rc-dropdown-item
-                  :data-testid="`configurable-views-edit-${ view.id }`"
-                  @click="$emit('edit', view.id)"
-                >
-                  <template #before>
-                    <i class="icon icon-edit" />
-                  </template>
-                  {{ t('configurableViews.bar.edit') }}
-                </rc-dropdown-item>
-                <rc-dropdown-item
-                  :data-testid="`configurable-views-rename-${ view.id }`"
-                  @click="openRename(view.id)"
-                >
-                  <template #before>
-                    <i class="menu-gutter" />
-                  </template>
-                  {{ t('configurableViews.bar.rename') }}
-                </rc-dropdown-item>
-                <rc-dropdown-item
-                  :data-testid="`configurable-views-duplicate-${ view.id }`"
-                  @click="$emit('duplicate', view.id)"
-                >
-                  <template #before>
-                    <i class="icon icon-copy" />
-                  </template>
-                  {{ t('configurableViews.bar.duplicate') }}
-                  <span class="menu-shortcut">{{ shortcuts.duplicate }}</span>
-                </rc-dropdown-item>
-              </div>
-            </template>
-          </rc-dropdown>
-        </div>
+          <template #marker>
+            <span class="vbar__proposed">{{ t('configurableViews.drafts.pill') }}</span>
+          </template>
+        </ViewTab>
       </div>
 
       <!-- Sticky at the end of the strip: the scroll shadow over the tabs passing under it, gone at the end -->
@@ -924,9 +776,6 @@ const viewBarScroll: Record<string, number> = {};
 <style lang="scss" scoped>
 // The same curves the side nav's pinned shelf uses
 $drag-displace-curve: cubic-bezier(0.2, 0, 0, 1);
-
-// A view's button in the bar, and its chevron beside it
-$tab-height: 30px;
 
 // Same as `cluster-scroll-shadow` in TopLevelMenu: shown along the scroll, gone at the end
 @keyframes vbar-scroll-shadow {
@@ -1039,85 +888,6 @@ $tab-height: 30px;
     }
   }
 
-  // The parts of a view's button: its name, then its chevron, on one line inside the box its menu is
-  // placed against.
-  &__list &__view,
-  &__list &__caret {
-    background:     transparent;
-    border:         0;
-    border-radius:  0;
-    color:          inherit;
-    cursor:         pointer;
-    height:         $tab-height;
-    min-height:     $tab-height;
-    vertical-align: top;
-  }
-
-  // Three classes deep, to win over RcButton's own sizes and looks in every state - at rest as well as
-  // hovered or focused, so its size never changes under the pointer.
-  &__list &__slot &__view {
-    --rc-button-padding: 0 12px;
-
-    font-size:   14px;
-    gap:         6px;
-    line-height: $tab-height;
-
-    // Its chevron finishes the button
-    &:not(:last-child) {
-      --rc-button-padding: 0 4px 0 12px;
-    }
-
-    &:hover,
-    &:focus {
-      background: transparent;
-      color:      inherit;
-    }
-
-    &:focus {
-      outline: none;
-    }
-
-    &:focus-visible {
-      outline:        2px solid var(--primary-keyboard-focus);
-      outline-offset: -2px;
-    }
-
-    &:disabled {
-      background: transparent;
-      color:      var(--muted);
-      cursor:     default;
-    }
-  }
-
-  // The same, for the dropdown trigger.
-  &__list &__slot &__caret {
-    background: transparent;
-    color:      inherit;
-    min-width:  0;
-    padding:    0 10px 0 2px;
-
-    &:hover,
-    &:focus {
-      background: transparent;
-      color:      inherit;
-    }
-
-    // The trigger's own ring shows on ANY focus, a click included, and outside the button, where the
-    // strip clips it to a stray line: only the keyboard's ring, drawn inside, as the name's is.
-    &:focus {
-      outline: none;
-    }
-
-    &:focus-visible {
-      outline:        2px solid var(--primary-keyboard-focus);
-      outline-offset: -2px;
-    }
-
-    i {
-      font-size: 12px;
-    }
-  }
-
   // The same scroll shadow as the table views' tab strip: shown while there is more to the right,
   // gone once the strip reaches its end.
   &__shadow {
@@ -1167,21 +937,6 @@ $tab-height: 30px;
     line-height:   16px;
     margin-right:  6px;
     padding:       0 4px;
-  }
-
-  // The active view's name, edited where the tab was.
-  &__name {
-    background:    var(--body-bg);
-    border:        1px solid var(--primary);
-    border-radius: var(--border-radius);
-    box-sizing:    border-box;
-    color:         var(--body-text);
-    font-size:     14px;
-    height:        30px;
-    min-height:    30px;
-    // 1px more below than above: the font sits a little low in the box, in every browser.
-    padding:       0 10px 1px;
-    width:         180px;
   }
 
   // The view being edited, by name, at the start of the bar: a rename box - bordered, with a pencil -
@@ -1281,7 +1036,6 @@ $tab-height: 30px;
     transition: transform 0.2s $drag-displace-curve;
   }
 
-  .vbar__view,
   .vbar__slot {
     cursor: grabbing;
   }
@@ -1320,17 +1074,7 @@ $tab-height: 30px;
 }
 
 .menu-panel {
-  // A tab's menu mounts INSIDE the tab, so it would inherit the tab's type and colour: no size at all
-  // (see .vbar__slot) and, on the active tab, white. It takes back what a menu has anywhere else.
-  color: var(--dropdown-text, var(--body-text));
-  cursor: default;
-  display: flex;
-  flex-direction: column;
-  font-size: 14px;
-  min-width: 240px;
-  text-align: left;
-  white-space: normal;
-
+  // The items only a view's menu has, written here (see ViewTab, which styles the menu and its own items).
   // Not named `icon-*`: the icon font claims `[class*=" icon-"]` with !important
   .menu-gutter {
     display: inline-block;
@@ -1338,16 +1082,9 @@ $tab-height: 30px;
     width: 14px;
   }
 
-  .menu-shortcut,
   .menu-check {
     margin-left: auto;
     padding-left: 24px;
-  }
-
-  .menu-shortcut {
-    color: var(--dropdown-secondary-text);
-    font-size: 12px;
-    white-space: nowrap;
   }
 
   // `--active` follows the brand in both themes; `--info` doesn't
