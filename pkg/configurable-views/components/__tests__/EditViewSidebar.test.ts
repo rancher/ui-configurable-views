@@ -55,7 +55,9 @@ describe('the View tab', () => {
       props:  { view },
       global: {
         provide: { store: { getters: { 'i18n/t': (key: string) => key } } },
-        stubs:   { Tabbed, Tab: { template: '<div><slot /></div>' } },
+        stubs:   {
+          Tabbed, Tab: { template: '<div><slot /></div>' }, RcButton: { template: '<button><slot /></button>' }
+        },
       },
     });
 
@@ -69,11 +71,14 @@ describe('the View tab', () => {
     id: 'v', name: 'V', gap: 0, pad: 0, widgets: []
   } as unknown as View;
 
+  // What the View tab offers to do with the view, by label
+  const ACTIONS = ['configurableViews.sidebar.setDefault', 'configurableViews.sidebar.publish', 'configurableViews.sidebar.delete'];
+
   it('makes a view the default, publishes it or deletes it', async() => {
     const wrapper = await viewTab(view);
 
     expect(wrapper.find('[data-testid="configurable-views-sidebar-proposal"]').exists()).toBe(false);
-    expect(wrapper.findAll('.evs__wide')).toHaveLength(3);
+    expect(ACTIONS.map((label) => wrapper.text().includes(label))).toStrictEqual([true, true, true]);
   });
 
   it('leaves what Liz proposed to be approved or discarded on the page', async() => {
@@ -82,6 +87,6 @@ describe('the View tab', () => {
     } as View);
 
     expect(wrapper.find('[data-testid="configurable-views-sidebar-proposal"]').text()).toContain('configurableViews.sidebar.proposalHint');
-    expect(wrapper.findAll('.evs__wide')).toHaveLength(0);
+    expect(ACTIONS.map((label) => wrapper.text().includes(label))).toStrictEqual([false, false, false]);
   });
 });
