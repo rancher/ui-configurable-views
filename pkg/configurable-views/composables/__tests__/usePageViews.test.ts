@@ -192,7 +192,7 @@ describe('editing what Liz proposed', () => {
   function page() {
     const maps = [{
       metadata: {
-        name: 'liz-view-new', namespace: 'default', labels: { [MARKER]: 'true', 'templates.rancher.io/type': 'view-draft' }
+        name: 'liz-view-new', namespace: 'default', labels: { [MARKER]: 'true', 'templates.rancher.io/type': 'view-draft' }, resourceVersion: '1'
       },
       data: {
         page: 'home',
@@ -212,8 +212,10 @@ describe('editing what Liz proposed', () => {
 
       const copy = JSON.parse(JSON.stringify(payload?.resource));
 
+      // Written as the API writes it: the store then holds the next version
       copy.save = () => {
         proposed.push({ name: copy.metadata.name, view: JSON.parse(copy.data.view) });
+        maps[0].metadata.resourceVersion = `${ Number(copy.metadata.resourceVersion) + 1 }`;
 
         return Promise.resolve();
       };
@@ -303,6 +305,51 @@ describe('editing what Liz proposed', () => {
     expect(views.error.value).toBe('configurableViews.drafts.error.gone');
     expect([views.editing.value, views.workingView()?.name]).toStrictEqual([true, 'By hand']);
     expect(written()).toBeUndefined();
+  });
+
+  it('does not save over a proposal Liz changed since the edit started, and keeps the edits', async() => {
+    const {
+      views, edit, written, proposed, maps
+    } = page();
+
+    views.setActiveView(PROPOSAL);
+    edit.enterEdit();
+    edit.renameView('By hand');
+    // Liz writes it again, and the store hears of it
+    maps[0].metadata.resourceVersion = '2';
+    await edit.save();
+
+    expect(views.error.value).toBe('configurableViews.drafts.error.changed');
+    expect([views.editing.value, views.workingView()?.name]).toStrictEqual([true, 'By hand']);
+    expect([proposed, written()]).toStrictEqual([[], undefined]);
+  });
+
+  it('saves again over its own edit, while still editing, from the version it just wrote', async() => {
+    const { views, edit, proposed } = page();
+
+    views.setActiveView(PROPOSAL);
+    edit.enterEdit();
+    edit.renameView('Once');
+    await edit.save({ keepEditing: true });
+    edit.renameView('Twice');
+    await edit.save({ keepEditing: true });
+
+    expect(views.error.value).toBe('');
+    expect(proposed.map((p) => p.view.name)).toStrictEqual(['Once', 'Twice']);
+  });
+
+  it('says so when Liz changed a proposal since its tab was shown, and does not rename it', async() => {
+    const {
+      views, actions, proposed, maps
+    } = page();
+
+    // The tab, as shown: the version it was read at
+    expect(views.drafts.value[0].draft?.version).toBe('1');
+    maps[0].metadata.resourceVersion = '2';
+    await actions.renameStoredView(PROPOSAL, 'Renamed');
+
+    expect(views.error.value).toBe('configurableViews.drafts.error.renameChanged');
+    expect(proposed).toStrictEqual([]);
   });
 
   it('renames a proposal from its tab in the proposal itself', async() => {

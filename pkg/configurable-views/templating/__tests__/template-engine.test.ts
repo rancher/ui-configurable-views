@@ -391,6 +391,64 @@ describe('views Liz proposed', () => {
     expect(removed).toStrictEqual([]);
   });
 
+  describe('over a proposal Liz changed meanwhile', () => {
+    // A proposal at the version given, in a store whose saved copy answers as the API would: 409 when it
+    // is told to, else the new version, which the store then holds
+    function versioned(version: string, answer: 'ok' | 409 = 'ok') {
+      const base = proposal('liz-view-new', { name: 'New', widgets: [] });
+      const model = { ...base, metadata: { ...base.metadata, resourceVersion: version } };
+      const sent: string[] = [];
+
+      const store = {
+        getters: {
+          'management/byId': (_type: string, id: string) => (id === 'default/liz-view-new' ? model : undefined),
+          'management/all':  () => [model],
+        },
+        dispatch: jest.fn((_action: string, spec: { resource: Model }) => {
+          const copy = JSON.parse(JSON.stringify(spec.resource));
+
+          copy.save = () => {
+            sent.push(copy.metadata.resourceVersion);
+            if (answer === 409) {
+              return Promise.reject(Object.defineProperty({}, '_status', { value: 409 }));
+            }
+            model.metadata.resourceVersion = `${ Number(copy.metadata.resourceVersion) + 1 }`;
+
+            return Promise.resolve();
+          };
+
+          return Promise.resolve(copy);
+        }),
+      } as unknown as VuexStore;
+
+      return { store, sent };
+    }
+
+    const edited = (version: string) => ({
+      id: 'draft:liz-view-new', name: 'By hand', gap: 0, pad: 0, widgets: [], draft: { version }
+    } as unknown as View);
+
+    it('names the version the edit started from, and answers with the one written', async() => {
+      const { store, sent } = versioned('7');
+
+      expect(await saveDraft(store, 'draft:liz-view-new', edited('7'))).toBe('8');
+      expect(sent).toStrictEqual(['7']);
+    });
+
+    it('writes nothing when the page already knows Liz changed it', async() => {
+      const { store, sent } = versioned('8');
+
+      await expect(saveDraft(store, 'draft:liz-view-new', edited('7'))).rejects.toStrictEqual(new DraftError('changed'));
+      expect(sent).toStrictEqual([]);
+    });
+
+    it('says so when the API refuses it as changed since', async() => {
+      const { store } = versioned('7', 409);
+
+      await expect(saveDraft(store, 'draft:liz-view-new', edited('7'))).rejects.toStrictEqual(new DraftError('changed'));
+    });
+  });
+
   it('refuses to write a proposal that is gone, and never writes a published view by mistake', async() => {
     const { store, saved } = draftStore([platform]);
     const view = {

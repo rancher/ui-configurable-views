@@ -47,7 +47,7 @@ export function useViewActions(
     try {
       await saveDraft(store, view.id, { ...clone(view), name });
     } catch (e) {
-      error.value = e instanceof DraftError ? t('configurableViews.drafts.error.gone') : (e as Error)?.message || String(e);
+      error.value = e instanceof DraftError ? t(`configurableViews.drafts.error.${ e.reason === 'changed' ? 'renameChanged' : 'gone' }`) : (e as Error)?.message || String(e);
     } finally {
       saving.value = false;
     }

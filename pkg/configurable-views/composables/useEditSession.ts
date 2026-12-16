@@ -125,13 +125,19 @@ export function useEditSession(
   /** A set of views without Liz's proposals in it: what of it is yours. */
   const yours = (set: PageViews): PageViews => ({ ...set, views: set.views.filter((p) => !p.draft) });
 
-  /** Write each proposal of Liz's edited here, and changed, back into the proposal - never into your account. */
+  /**
+   * Write each proposal of Liz's edited here, and changed, back into the proposal - never into your account.
+   * Each then starts from the version just written, so saving again while still editing writes over the
+   * edit, not a proposal Liz changed meanwhile (see saveDraft).
+   */
   async function saveProposals(draft: PageViews, before: PageViews | null): Promise<void> {
     for (const view of draft.views.filter((p) => p.draft)) {
       const was = before?.views.find((p) => p.id === view.id);
 
       if (!was || JSON.stringify(was) !== JSON.stringify(view)) {
-        await saveDraft(store, view.id, view);
+        const version = await saveDraft(store, view.id, view);
+
+        view.draft = { ...view.draft, version };
       }
     }
   }
@@ -166,8 +172,8 @@ export function useEditSession(
         await leaveEdit();
       }
     } catch (e) {
-      // A proposal approved or discarded elsewhere meanwhile: the edits stay, to keep as a view of your own
-      error.value = e instanceof DraftError ? t('configurableViews.drafts.error.gone') : (e as Error)?.message || String(e);
+      // A proposal approved, discarded or changed by Liz meanwhile: the edits stay, to keep as a view of your own
+      error.value = e instanceof DraftError ? t(`configurableViews.drafts.error.${ e.reason === 'changed' ? 'changed' : 'gone' }`) : (e as Error)?.message || String(e);
     } finally {
       saving.value = false;
     }
