@@ -5,6 +5,7 @@ import {
   CAPI, CATALOG, INGRESS, LOCAL_CLUSTER, MANAGEMENT
 } from '@shell/config/types';
 import { useI18n } from '@shell/composables/useI18n';
+import { ROWS_PER_PAGE } from '@shell/store/prefs';
 import ResourceTable from '@shell/components/ResourceTable.vue';
 import PaginatedResourceTable from '@shell/components/PaginatedResourceTable.vue';
 import WidgetCard from './WidgetCard.vue';
@@ -40,8 +41,16 @@ const store = useStore();
 const { t } = useI18n(store);
 const { cluster, pageCluster } = useWidgetCluster(() => props.widget);
 
-/** Rows per page: a widget is a glance at a list, not the list. */
-const PER_PAGE = 10;
+/**
+ * Rows per page: the person's own, from their preferences ("Table Rows per Page"), as every list of
+ * Rancher's has them - and 10, as those lists fall back to, should the stored value not be a number.
+ * The page read from the server is that size too.
+ */
+const perPage = computed(() => {
+  const rows = parseInt(store.getters['prefs/get']?.(ROWS_PER_PAGE), 10);
+
+  return rows > 0 ? rows : 10;
+});
 
 /** What a paged table's own list adds to its query: nothing. Its saved views count their rows within it. */
 const LIST_SCOPE = {
@@ -122,7 +131,7 @@ const tableKey = computed(() => JSON.stringify([listed.value, inStore.value, !!s
 const {
   rows, loading, args, asked, result, load, reset
 } = useTablePage(() => ({
-  inStore: paged.value ? inStore.value : '', type: listed.value, pageSize: PER_PAGE
+  inStore: paged.value ? inStore.value : '', type: listed.value, pageSize: perPage.value
 }));
 
 // A table built anew asks for its first page.
@@ -191,7 +200,7 @@ const message = computed(() => {
       :row-actions="false"
       :namespaced="false"
       :search="false"
-      :rows-per-page="PER_PAGE"
+      :rows-per-page="perPage"
       :external-pagination-enabled="true"
       :external-pagination-result="result"
       :external-pagination-args="args"
@@ -214,7 +223,7 @@ const message = computed(() => {
       :row-actions="false"
       :namespaced="false"
       :search="false"
-      :rows-per-page="PER_PAGE"
+      :rows-per-page="perPage"
       key-field="id"
     />
   </WidgetCard>
