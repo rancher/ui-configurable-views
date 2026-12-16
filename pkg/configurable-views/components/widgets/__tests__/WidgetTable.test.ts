@@ -200,11 +200,16 @@ describe('a table widget', () => {
   });
 
   it.each([
-    ['none', undefined],
     ['not a number', 'many'],
     ['no rows', 0],
-  ])('shows 10 rows a page, as Rancher\'s lists do, for a preference of %s', (_, value) => {
+  ])('shows 10 rows a page, as Rancher\'s lists do, for a stored preference of %s', (_, value) => {
     expect(table({ fromCluster: false }, storeWith('c-1', [], value)).rows().attributes('rows-per-page')).toBe('10');
+  });
+
+  // Rancher's preferences always answer, with the stored value or the default; this is only the widget's
+  // own guard, should they ever not
+  it('shows 10 rows a page when the preference cannot be read at all', () => {
+    expect(table({ fromCluster: false }, storeWith('c-1', [], undefined)).rows().attributes('rows-per-page')).toBe('10');
   });
 
   it('pages apart from another table of the same type in the same store', async() => {
