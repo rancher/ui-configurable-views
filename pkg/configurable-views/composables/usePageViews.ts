@@ -132,6 +132,8 @@ export function usePageViews(props: { page: PageKey }, store: VuexStore, t: I18n
    * rename or a delete lands at once rather than after the round trip.
    */
   const optimistic = ref<PageViews | null>(null);
+  /** How many times a link opened a view here (see the `?view=` watch below): each is shown with its tab. */
+  const linkOpens = ref(0);
 
   // ---- what is stored, and what is shown ----
 
@@ -323,10 +325,11 @@ export function usePageViews(props: { page: PageKey }, store: VuexStore, t: I18n
     }
   });
 
-  // A link to one view: `?view=<id>` opens it - what Liz links to when she has built one. Once it is open
-  // the query goes, so the tabs work as always and a reload opens the page as it would. A draft approved
-  // since keeps its name, so a link to it opens the published view. Waits for the views to arrive, as a
-  // new one may still be on its way to the store.
+  // A link to one view: `?view=<id>` opens it - what Liz links to when she has built one, followed in
+  // place rather than in a new tab (see view-links). Once it is open the query goes, so the tabs work as
+  // always and a reload opens the page as it would. A draft approved since keeps its name, so a link to
+  // it opens the published view. Waits for the views to arrive, as a new one may still be on its way to
+  // the store.
   const router = useRouter();
 
   watch([() => route?.query?.view, views, drafts], ([wanted]) => {
@@ -342,6 +345,7 @@ export function usePageViews(props: { page: PageKey }, store: VuexStore, t: I18n
     }
 
     setActiveView(id);
+    linkOpens.value++;
 
     const query = { ...route.query };
 
@@ -424,6 +428,7 @@ export function usePageViews(props: { page: PageKey }, store: VuexStore, t: I18n
     drawerOpen,
     error,
     templatingEnabled,
+    linkOpens,
     scopes,
     orgViews,
     orgIds,
