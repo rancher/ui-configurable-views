@@ -3,6 +3,7 @@ import {
   computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, type CSSProperties
 } from 'vue';
 import { useStore } from 'vuex';
+import { useRoute } from 'vue-router';
 import { useI18n } from '@shell/composables/useI18n';
 import { RcButton } from '@components/RcButton';
 import LabeledSelect from '@shell/components/form/LabeledSelect.vue';
@@ -12,6 +13,7 @@ import { allClusterOptions, clusterOption, pageOfClusters, type ClusterOption } 
 import { PAGINATION_CONTEXT, pageLikeItsList } from '../templating/table-paging';
 import { blockLabelKey } from '../templating/widget-catalog';
 import { WIDGETS } from './widgets/registry';
+import { pageClusterOf } from '../composables/useWidgetCluster';
 import type { SettingsAnchor } from '../composables/viewEditor';
 import type { WidgetSpec } from '../templating/types';
 
@@ -105,8 +107,16 @@ const offersRancher = computed(() => definition.value?.source === 'rancherOrClus
 const RANCHER = ':rancher';
 const PAGE = ':page';
 
+/**
+ * Whether the page has a cluster for a widget to follow: a cluster's dashboard does, the Home does not.
+ * Where it has none, "This page's cluster" would show nothing, so it is not offered, and a widget that
+ * names no cluster shows the field empty, to pick one.
+ */
+const route = useRoute();
+const pageHasCluster = computed(() => !!pageClusterOf(route));
+
 const where = computed({
-  get: () => (offersRancher.value && !draft.fromCluster ? RANCHER : draft.cluster || PAGE),
+  get: () => (offersRancher.value && !draft.fromCluster ? RANCHER : draft.cluster || (pageHasCluster.value ? PAGE : '')),
   set: (value: string) => {
     if (offersRancher.value) {
       draft.fromCluster = value !== RANCHER;
@@ -118,8 +128,15 @@ const where = computed({
 /** What the field offers above the clusters. */
 const choices = computed<ClusterOption[]>(() => [
   ...(offersRancher.value ? [{ value: RANCHER, label: t('configurableViews.widgetSettings.rancher') }] : []),
-  { value: PAGE, label: t('configurableViews.widgetSettings.pageCluster') },
+  ...(pageHasCluster.value ? [{ value: PAGE, label: t('configurableViews.widgetSettings.pageCluster') }] : []),
 ]);
+
+/** What the field's hint says: "This page's cluster" only where it is offered. */
+const clusterHint = computed(() => {
+  const hint = offersRancher.value ? 'tableClusterHint' : 'clusterHint';
+
+  return t(`configurableViews.widgetSettings.${ pageHasCluster.value ? hint : `${ hint }NoPage` }`);
+});
 
 // The clusters come a page at a time from the server where the shell's Home pages them (see
 // pageOfClusters), and all at once where it does not, when the shell has read them all itself.
@@ -262,10 +279,11 @@ onBeforeUnmount(() => {
             :get-option-label="labelOf"
             option-key="value"
             :searchable="true"
+            :placeholder="t('configurableViews.widgetSettings.pickCluster')"
             data-testid="configurable-views-widget-cluster"
           />
           <p class="wsm__hint">
-            {{ t(offersRancher ? 'configurableViews.widgetSettings.tableClusterHint' : 'configurableViews.widgetSettings.clusterHint') }}
+            {{ clusterHint }}
           </p>
         </template>
 
