@@ -22,7 +22,7 @@
 import type { VuexStore } from '@shell/types/store/vuex';
 import { CONFIG_MAP, MANAGEMENT } from '@shell/config/types';
 import { PREF_ENABLED, PREF_VIEWS, definePrefs, savePref } from './user-prefs';
-import { migratePageViews } from './view-model';
+import { migratePageViews, storedForm } from './view-model';
 import type { PageViews, View } from './types';
 
 type Getters = VuexStore['getters'];
@@ -227,7 +227,8 @@ export const isDraftView = (id: string | null | undefined): boolean => !!id?.sta
  * publish a view; anyone else never sees one.
  *
  * Approving a new view makes the draft a published view where it is (see approveDraft); approving a
- * change writes it into the view it replaces. Discarding deletes the draft.
+ * change writes it into the view it replaces. Discarding deletes the draft. Before either, it can be
+ * edited by hand as any view is, and the edits are written back into it (see saveDraft).
  */
 export function generatedDrafts(getters: Getters, page: PageKey = PAGE_HOME): View[] {
   return viewMaps(getters, page, TYPE_DRAFT)
@@ -255,9 +256,12 @@ function viewNamed(getters: Getters, cmName: string): string {
   return viewOf(cm, cmName)?.name || cmName;
 }
 
-/** Why a draft could not be approved: it is gone, or the view it changes is. */
+/**
+ * Why a draft could not be approved or saved: it is gone, the view it changes is, or it changed since it
+ * was read (see saveDraft).
+ */
 export class DraftError extends Error {
-  constructor(public readonly reason: 'gone' | 'targetGone') {
+  constructor(public readonly reason: 'gone' | 'targetGone' | 'changed') {
     super(reason);
   }
 }
@@ -312,6 +316,54 @@ export async function approveDraft(store: VuexStore, id: string): Promise<string
   await copy.save();
 
   return `${ GENERATED_VIEW_PREFIX }${ name }`;
+}
+
+/**
+ * Write what Liz proposed back, edited by hand: the view in its ConfigMap becomes the one given, and it is
+ * still a proposal - approving it publishes it as it is now. A change keeps the view it replaces.
+ * Resolves to the proposal's version once written, which the next write starts from.
+ *
+ * Only over the version the edit started from (`view.draft.version`). Liz may rewrite a proposal while
+ * someone edits it by hand, and writing the edit then would put her newer version back to the older one
+ * without a word. So a proposal that changed since is not written: refused here when the page has heard
+ * of the change already, else by the API - the write carries the version it was copied from, which is
+ * the one the edit started from, and Kubernetes answers 409 when it has another.
+ */
+export async function saveDraft(store: VuexStore, id: string, view: View): Promise<string> {
+  const draft = cmNamed(store.getters, id.slice(DRAFT_VIEW_PREFIX.length));
+
+  if (!draft || draft.metadata.labels?.[LABEL_TYPE] !== TYPE_DRAFT) {
+    throw new DraftError('gone');
+  }
+
+  const started = view.draft?.version;
+
+  if (started && draft.metadata.resourceVersion && started !== draft.metadata.resourceVersion) {
+    throw new DraftError('changed');
+  }
+
+  // As a stored view is kept, without what the page knows it by: the id comes from the ConfigMap's name
+  const stored: Partial<View> = storedForm(view);
+
+  delete stored.id;
+
+  // On a copy, so a write that fails leaves the proposal as it was
+  const copy: ConfigMapModel = await store.dispatch('management/clone', { resource: draft });
+
+  copy.data = { ...(copy.data || {}), view: JSON.stringify(stored) };
+
+  try {
+    await copy.save();
+  } catch (e) {
+    // The store reads the newer version back itself, so the page shows Liz's from now on
+    if ((e as { _status?: number } | null)?._status === 409) {
+      throw new DraftError('changed');
+    }
+    throw e;
+  }
+
+  // The store holds what the API answered with, the new version
+  return cmNamed(store.getters, draft.metadata.name)?.metadata.resourceVersion || '';
 }
 
 /** Throw away what Liz proposed: its ConfigMap goes. */

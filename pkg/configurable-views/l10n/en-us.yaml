@@ -26,6 +26,7 @@ configurableViews:
     notSavedFrom: "From {source}. Not saved yet."
     publishedHint: Changes are published to everyone.
     personalHint: Changes are saved to your account only.
+    proposalHint: Changes are saved to Liz’s proposal, still waiting to be approved.
     saveAsNew: Save as new view
     save: Save
     saving: Saving…
@@ -109,6 +110,7 @@ configurableViews:
     pagePaddingLabel: Page padding in pixels
     pagePaddingHint: pixels around the whole grid
     thisView: This view
+    proposalHint: This is Liz’s proposal. Once it is saved, approve or discard it on the page.
     isDefault: This is my default view
     setDefault: Set as my default
     publish: Publish as organization template
@@ -197,6 +199,8 @@ configurableViews:
     error:
       gone: This proposal is not there any more. It was approved or discarded elsewhere.
       targetGone: The view this changes is not there any more.
+      changed: Liz changed this proposal since you started editing it, so your edits were not saved over hers. They are still here - save them as a new view, or cancel to see hers.
+      renameChanged: Liz changed this proposal since it was shown, so it was not renamed. It shows her latest version now.
   lizAgents:
     title: Liz’s agents
     intro: This package adds two agents to Liz, to build views and to write widgets. They are checked each time someone who can add them opens Rancher on a configurable page, and a copy in Rancher is only replaced by a newer one.
