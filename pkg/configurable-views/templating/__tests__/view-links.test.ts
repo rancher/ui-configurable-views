@@ -1,9 +1,10 @@
 import { followViewLinks, viewLinkTarget, type LinkRouter } from '@pkg/configurable-views/templating/view-links';
 
-// Rancher's router as served under /dashboard: the Home, a cluster's dashboard, and any other page
-function router(): LinkRouter & { push: jest.Mock } {
+// Rancher's router as served under /dashboard - or at the root, as the dev server serves it: the Home, a
+// cluster's dashboard, and any other page
+function router(base = '/dashboard'): LinkRouter & { push: jest.Mock } {
   return {
-    options: { history: { base: '/dashboard' } },
+    options: { history: { base } },
     resolve: (to: string) => {
       const path = to.replace(/[?#].*$/, '');
 
@@ -30,6 +31,14 @@ describe('a link to a view', () => {
       '/c/c-m-abc/explorer?view=draft:liz-view-new',
       '/home?view=cm:liz-view-platform#top',
     ]);
+  });
+
+  it('goes to the same place from a dashboard served at the root, as the dev server serves it, though Liz writes /dashboard', () => {
+    expect([
+      viewLinkTarget('/dashboard/home?view=draft:liz-view-new', router(''), ORIGIN),
+      viewLinkTarget('/home?view=draft:liz-view-new', router(''), ORIGIN),
+      viewLinkTarget('/dashboard/c/local/explorer/pod?view=draft:liz-view-new', router(''), ORIGIN),
+    ]).toStrictEqual(['/home?view=draft:liz-view-new', '/home?view=draft:liz-view-new', null]);
   });
 
   it('is no link to a view without a view, on another page, outside the router\'s base or on another site', () => {
@@ -90,6 +99,18 @@ describe('following links to a view in place', () => {
       click('https://docs.example/views'),
     ]).toStrictEqual([true, true, true, true, true]);
     expect(links.push).not.toHaveBeenCalled();
+  });
+
+  it('leaves it to the browser while a view is being edited, which moving the page would throw away', () => {
+    let editing = true;
+
+    stop();
+    stop = followViewLinks(links, () => !editing);
+
+    expect(click('/dashboard/home?view=draft:liz-view-new')).toBe(true);
+    editing = false;
+    expect(click('/dashboard/home?view=draft:liz-view-new')).toBe(false);
+    expect(links.push).toHaveBeenCalledTimes(1);
   });
 
   it('follows nothing without a router to follow it with', () => {

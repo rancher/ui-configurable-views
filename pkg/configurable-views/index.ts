@@ -81,8 +81,9 @@ export default function(plugin: IPlugin, context?: InitContext): void {
   unmarkStockRoutes(plugin);
 
   // A link to a view - Liz's "Open the proposal" - opens it here, on its page, rather than in a new tab
-  // (see view-links). Until the package is unloaded.
-  const stopViewLinks = followViewLinks(router);
+  // (see view-links). Not while a view is being edited, as that would drop the edit. Until the package is
+  // unloaded.
+  const stopViewLinks = followViewLinks(router, () => !viewBarLocked.value);
 
   plugin.addUninstallHook(() => stopViewLinks());
 

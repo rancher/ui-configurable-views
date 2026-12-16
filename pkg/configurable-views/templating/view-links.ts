@@ -5,10 +5,21 @@
 // page is the one the link names, with the view's tab open on it.
 //
 // A click meant for a new tab - with Cmd/Ctrl, Shift or Alt held, or another button than the main one -
-// is left to the browser, as is any other link.
+// is left to the browser, as is any other link. So is any click while a view is being edited: moving the
+// page would drop the unsaved edit, which a new tab keeps.
+//
+// A WORKAROUND, to remove once Liz's chat can open a link in place itself - asked of rancher-ai-ui in
+// https://github.com/rancher/rancher-ai-ui/issues/399 (preferred there: a reply carries a route action, so
+// the agent chooses). Until then it takes over a link to a view anywhere in Rancher, not only in her replies.
 
 /** The pages a link can open a view on: the Home, and a cluster's dashboard, by their routes' names. */
 const VIEW_PAGES = ['home', 'c-cluster-explorer'];
+
+/**
+ * Where Rancher is served, which Liz writes her links under (see views-builder.aiagentconfig.yaml). A
+ * dashboard served at the root - the dev server - has no such base, and there it is taken off the link.
+ */
+const RANCHER_BASE = '/dashboard';
 
 /** What this needs of Rancher's router. */
 export interface LinkRouter {
@@ -34,8 +45,10 @@ export function viewLinkTarget(href: string, router: LinkRouter, origin: string)
     return null;
   }
 
-  // The path as the router has it: without the base Rancher is served under (`/dashboard`)
-  const base = (router.options?.history?.base || '').replace(/\/+$/, '');
+  // The path as the router has it: without the base Rancher is served under, or, with none, the one a
+  // link is written for
+  const routerBase = (router.options?.history?.base || '').replace(/\/+$/, '');
+  const base = routerBase || (url.pathname.startsWith(`${ RANCHER_BASE }/`) ? RANCHER_BASE : '');
 
   if (base && url.pathname !== base && !url.pathname.startsWith(`${ base }/`)) {
     return null;
@@ -46,15 +59,18 @@ export function viewLinkTarget(href: string, router: LinkRouter, origin: string)
   return VIEW_PAGES.includes(String(router.resolve(to)?.name)) ? to : null;
 }
 
-/** Follow links to a view in place from now on. Returns what stops it. Without a router to follow them, they stay as they are. */
-export function followViewLinks(router: LinkRouter | null | undefined): () => void {
+/**
+ * Follow links to a view in place from now on - while `inPlace` says so, as it does not while a view is
+ * being edited. Returns what stops it. Without a router to follow them, they stay as they are.
+ */
+export function followViewLinks(router: LinkRouter | null | undefined, inPlace: () => boolean = () => true): () => void {
   if (typeof router?.resolve !== 'function' || typeof router.push !== 'function' || typeof document === 'undefined') {
     return () => undefined;
   }
 
   // Before the link's own handlers, as a chat may stop a click from going any further
   const onClick = (event: MouseEvent) => {
-    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !inPlace()) {
       return;
     }
 
