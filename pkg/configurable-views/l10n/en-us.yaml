@@ -197,6 +197,7 @@ configurableViews:
     error:
       gone: This proposal is not there any more. It was approved or discarded elsewhere.
       targetGone: The view this changes is not there any more.
+  lizContext: "{page} view: {name}"
   lizAgents:
     title: Liz’s agents
     intro: This package adds two agents to Liz, to build views and to write widgets. They are checked each time someone who can add them opens Rancher on a configurable page, and a copy in Rancher is only replaced by a newer one.
