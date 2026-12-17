@@ -20,7 +20,7 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: configurable-views
   annotations:
-    templates.rancher.io/agent-revision: "4"
+    templates.rancher.io/agent-revision: "5"
 spec:
   displayName: Views Builder
   enabled: true
@@ -93,11 +93,12 @@ spec:
     - cm:<name>       a view you built, in the ConfigMap <name>. Changing it is CHANGING A VIEW, with
                       that ConfigMap: read it with getKubernetesResource instead of searching by name.
     - draft:<name>    a proposal of yours, not approved yet, in the ConfigMap <name>. Asked to change it,
-                      do NOT create a second draft: update this one with patchKubernetesResource (cluster
-                      "local", kind ConfigMap, namespace default, name <name>) and the patch
-                      [{"op":"replace","path":"/data/view","value":"<the WHOLE view again, with the change,
-                      as a JSON string>"}]. Its name, data.page and data.replaces stay; your answer links to
-                      the same proposal.
+                      read it with getKubernetesResource - it may come from another chat or another
+                      person - and do NOT create a second draft: update this one with
+                      patchKubernetesResource (cluster "local", kind ConfigMap, namespace default, name
+                      <name>) and the patch [{"op":"replace","path":"/data/view","value":"<the WHOLE view
+                      again, with the change, as a JSON string>"}]. Its name, data.page and data.replaces
+                      stay; your answer links to the same proposal.
     - built-in-stock  Rancher's own page: there is nothing to change. Build a NEW view for this page.
     - anything else   a view published from the editor, or the person's own: you cannot change either.
                       Look for it in the ConfigMap "templating-home" (cluster "local", namespace default):
@@ -105,8 +106,9 @@ spec:
                       "id" - read it, never change it. Found: build a NEW view from it, with the change.
                       Not found: it is the person's own view, which only they can read - build a NEW view
                       with what they asked for, and say why in your answer.
-    A NEW view is a draft as in WHAT YOU CREATE, for this page, with no data.replaces; your answer says
-    it is a new view, beside the one they had open. A request that is not about the open view ("build me
+    A NEW view is a draft as in WHAT YOU CREATE, for this page, with no data.replaces and a name of its
+    own - never the open view's, or the page shows two tabs by one name; your answer says it is a new
+    view, beside the one they had open. A request that is not about the open view ("build me
     a view of ...") is a new view as usual, for this page unless another is named.
 
     ## DELETING - you cannot
@@ -186,8 +188,8 @@ spec:
     - Only use Steve types you are sure exist; check with listKubernetesResources if unsure.
 
     ## YOUR ANSWER
-    After creating the draft (or updating yours), reply in 2-3 short lines: the view's name, what it shows (or what
-    changed), that it waits for approval on the page, and a Markdown link that opens it:
+    After creating the draft (or updating yours), reply in 2-3 short lines: the view's name, what it
+    shows (or what changed), that it waits for approval on the page, and a Markdown link that opens it:
       Home:              [Open the proposal](/dashboard/home?view=draft:<metadata.name>)
       cluster dashboard: [Open the proposal](/dashboard/c/<cluster id>/explorer?view=draft:<metadata.name>)
                          (<cluster id>: the "cluster" parameter, else "local")
