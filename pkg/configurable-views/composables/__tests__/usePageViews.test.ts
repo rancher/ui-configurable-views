@@ -23,6 +23,8 @@ beforeEach(() => {
 });
 
 const READ = 'management/findLabelSelector';
+// The published config read by its name, when none is in sight: only to know whether publishing may create it
+const BY_NAME = 'management/find default/templating-home';
 
 describe('usePageViews load', () => {
   // A store that can read ConfigMaps, or not (`schema`), and finds nothing in them.
@@ -48,13 +50,13 @@ describe('usePageViews load', () => {
 
     return views;
   };
-  const actions = (dispatch: jest.Mock) => dispatch.mock.calls.map(([action]) => action);
+  const actions = (dispatch: jest.Mock) => dispatch.mock.calls.map(([action, spec]) => (action === 'management/find' ? `${ action } ${ spec.id }` : action));
 
-  it('reads once when nothing is stored', async() => {
+  it('reads once when nothing is stored, and the published config once by its name', async() => {
     const { store, dispatch } = storeWith();
     const views = await load(store);
 
-    expect(actions(dispatch)).toStrictEqual([READ]);
+    expect(actions(dispatch)).toStrictEqual([READ, BY_NAME]);
     expect(views.loaded.value).toBe(true);
   });
 
@@ -62,7 +64,7 @@ describe('usePageViews load', () => {
     const { store, dispatch } = storeWith({ read: () => Promise.reject(new Error('403')) });
     const views = await load(store);
 
-    expect(actions(dispatch)).toStrictEqual([READ]);
+    expect(actions(dispatch)).toStrictEqual([READ, BY_NAME]);
     expect(views.loaded.value).toBe(true);
     expect(views.views.value.map((view) => 'kind' in view && view.kind)).toStrictEqual(['stock']);
   });
