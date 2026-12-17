@@ -36,7 +36,7 @@ describe('useLizContext', () => {
     const state = {
       loaded:            ref(true),
       templatingEnabled: ref(true),
-      isNewView:         ref(false),
+      editing:           ref(false),
       activeViewId,
       activeView:        computed(() => views.find((v) => v.id === activeViewId.value) || null),
       activeIsStock:     computed(() => isStockView(views.find((v) => v.id === activeViewId.value))),
@@ -147,15 +147,18 @@ describe('useLizContext', () => {
     expect(all()).toHaveLength(1);
   });
 
-  it('says nothing of a new view until it is saved: there is nothing of it to read', async() => {
+  it('says nothing while the editor is open, whose copy of a published view has an id of its own', async() => {
     const { state, all } = setUp();
 
-    state.isNewView.value = true;
+    await settled();
+    state.editing.value = true;
+    state.activeViewId.value = 'view-mulx6u8jl';
     await settled();
 
     expect(all()).toStrictEqual([]);
 
-    state.isNewView.value = false;
+    state.editing.value = false;
+    state.activeViewId.value = 'cm:liz-view-platform';
     await settled();
 
     expect(all()).toStrictEqual([expect.objectContaining({ value: 'cm:liz-view-platform' })]);

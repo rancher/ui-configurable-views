@@ -46,12 +46,13 @@ export function useLizContext(pageViews: PageViewsState, props: { page: PageKey;
     return;
   }
 
-  // Nothing while the page is loading or the views are switched off, and nothing for a view never
-  // saved: there is nothing of it for Liz to read
+  // Nothing while the page is loading or the views are switched off, and nothing while the editor is
+  // open: what it shows is not saved - a new view, or the editor's own copy of a published one, under
+  // an id of its own - so there is nothing of it for Liz to read
   const item = computed<LizContextItem | null>(() => {
     const view = pageViews.activeView.value;
 
-    if (!pageViews.loaded.value || !pageViews.templatingEnabled.value || !view || pageViews.isNewView.value) {
+    if (!pageViews.loaded.value || !pageViews.templatingEnabled.value || !view || pageViews.editing.value) {
       return null;
     }
 
