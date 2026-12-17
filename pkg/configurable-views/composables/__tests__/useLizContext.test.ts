@@ -10,6 +10,7 @@ import type { VuexStore } from '@shell/types/store/vuex';
 import { useLizContext } from '@pkg/configurable-views/composables/useLizContext';
 import type { PageViewsState } from '@pkg/configurable-views/composables/usePageViews';
 import type { PageKey } from '@pkg/configurable-views/templating/template-engine';
+import { isStockView } from '@pkg/configurable-views/templating/view-model';
 import type { View } from '@pkg/configurable-views/templating/types';
 
 // The page's text, as the package ships it
@@ -38,7 +39,7 @@ describe('useLizContext', () => {
       isNewView:         ref(false),
       activeViewId,
       activeView:        computed(() => views.find((v) => v.id === activeViewId.value) || null),
-      activeIsStock:     computed(() => views.find((v) => v.id === activeViewId.value)?.kind === 'stock'),
+      activeIsStock:     computed(() => isStockView(views.find((v) => v.id === activeViewId.value))),
     };
     const store = createStore({ modules: withContext ? { 'ui-context': { namespaced: true, ...uiContext } } : {} });
     const dispatch = jest.spyOn(store, 'dispatch');
