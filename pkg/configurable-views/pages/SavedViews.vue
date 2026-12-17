@@ -9,7 +9,7 @@ import Tab from '@shell/components/Tabbed/Tab.vue';
 import { RcButton } from '@components/RcButton';
 import { BLANK_CLUSTER } from '@shell/store/store-types.js';
 import {
-  appliedViewScopes, fetchTemplatingConfigMaps, generatedViews, getPageConfig, savePageConfig, PAGE_CLUSTER_DASHBOARD, PAGE_HOME, type PageConfig,
+  appliedViewScopes, canPublishViews, fetchTemplatingConfigMaps, publishedConfigMissing, generatedViews, getPageConfig, savePageConfig, PAGE_CLUSTER_DASHBOARD, PAGE_HOME, type PageConfig,
   type PageKey
 } from '../templating/template-engine';
 import { definePrefs } from '../templating/user-prefs';
@@ -44,6 +44,16 @@ const { t } = useI18n(store);
 definePrefs(store);
 
 const loaded = ref(false);
+
+// Edit YAML writes what everyone sees: only for those who may (see canPublishViews), who are also the
+// only ones the intro tells about it
+const configMissing = ref(false);
+const canPublish = computed(() => canPublishViews(store.getters, configMissing.value));
+const intro = computed(() => [
+  t('configurableViews.savedViews.intro', {}, true),
+  canPublish.value ? t('configurableViews.savedViews.introYaml', {}, true) : '',
+].filter(Boolean).join(' '));
+
 const yamlPage = ref<PageKey | null>(null);
 const yamlDraft = ref('');
 const yamlError = ref('');
@@ -78,6 +88,7 @@ const pages = computed<PageEntry[]>(() => [
 onMounted(async() => {
   await fetchTemplatingConfigMaps(store);
   loaded.value = true;
+  configMissing.value = await publishedConfigMissing(store);
 });
 
 /**
@@ -211,7 +222,7 @@ async function saveYaml(): Promise<void> {
       {{ t('configurableViews.savedViews.title') }}
     </h1>
     <p
-      v-clean-html="t('configurableViews.savedViews.intro', {}, true)"
+      v-clean-html="intro"
       class="text-muted mb-20"
     />
 
@@ -240,7 +251,7 @@ async function saveYaml(): Promise<void> {
             class="text-success"
           >{{ yamlStatus }}</span>
           <RcButton
-            v-if="yamlPage !== page.key"
+            v-if="canPublish && yamlPage !== page.key"
             variant="secondary"
             @click="openYaml(page.key)"
           >

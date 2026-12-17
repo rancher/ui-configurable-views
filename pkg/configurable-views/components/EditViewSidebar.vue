@@ -68,6 +68,8 @@ const props = withDefaults(defineProps<{
    * and nothing to lay out.
    */
   isStock?: boolean;
+  /** Whether this person may publish views: the button is not offered otherwise. */
+  canPublish?: boolean;
 }>(), {
   view:           null,
   selected:       null,
@@ -76,6 +78,7 @@ const props = withDefaults(defineProps<{
   startedFrom:    '',
   startingPoints: () => [],
   isStock:        false,
+  canPublish:     false,
 });
 
 defineEmits<SidebarEmits>();
@@ -545,6 +548,7 @@ function valueOf(ev: Event): string {
           {{ isDefault ? t('configurableViews.sidebar.isDefault') : t('configurableViews.sidebar.setDefault') }}
         </RcButton>
         <RcButton
+          v-if="canPublish"
           variant="secondary"
           class="evs__wide"
           @click="$emit('publish')"
