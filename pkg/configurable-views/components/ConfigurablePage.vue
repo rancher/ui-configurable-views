@@ -15,6 +15,7 @@ import { usePageViews } from '../composables/usePageViews';
 import { useEditSession } from '../composables/useEditSession';
 import { useViewActions } from '../composables/useViewActions';
 import { useGridEditing } from '../composables/useGridEditing';
+import { useLizContext } from '../composables/useLizContext';
 import { ensureLizAgents } from '../templating/liz-agents';
 import type { PageKey } from '../templating/template-engine';
 
@@ -89,6 +90,9 @@ const {
   renameStoredView, duplicateView, setDefaultView, reorderViews, publishView, unpublishView, deleteView, approveDraftView, discardDraftView,
   takePublishedView, keepOwnCopy,
 } = useViewActions(pageViews, props, store, t, confirm, bar, leaveEdit);
+
+// Liz is told which page this is and which of its views is open (see useLizContext)
+useLizContext(pageViews, props, store, t);
 
 // Your copy of a published view that changed since you made it (or that does not say): the published
 // view's name, and whether the copy knows what it showed then. Not while editing.
