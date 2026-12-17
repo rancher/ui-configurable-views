@@ -1,3 +1,4 @@
+import { flushPromises } from '@vue/test-utils';
 import type { VuexStore } from '@shell/types/store/vuex';
 import { reactive, ref } from 'vue';
 import { contentHash, copyOf, followPublished, usePageViews } from '@pkg/configurable-views/composables/usePageViews';
@@ -23,17 +24,29 @@ beforeEach(() => {
 });
 
 const READ = 'management/findLabelSelector';
+// The published config read by its name, when none is in sight: only to know whether publishing may create it
+const BY_NAME = 'management/find default/templating-home';
 
 describe('usePageViews load', () => {
-  // A store that can read ConfigMaps, or not (`schema`), and finds nothing in them.
-  function storeWith({ schema = true, read = () => Promise.resolve([]) }: { schema?: boolean; read?: () => Promise<unknown> } = {}) {
-    const dispatch = jest.fn((action: string) => (action === READ ? read() : Promise.resolve()));
+  // A store that can read ConfigMaps, or not (`schema`), and finds nothing in them - or the published
+  // config (`config`); what else this person may do with ConfigMaps (`methods`); and what Rancher answers
+  // when the published config is read by its name (`byName`: found, or the status it refused with)
+  function storeWith({
+    schema = true, read = () => Promise.resolve([]), methods = ['GET'], config, byName
+  }: { schema?: boolean; read?: () => Promise<unknown>; methods?: string[]; config?: { canUpdate: boolean }; byName?: 404 | 403 } = {}) {
+    const dispatch = jest.fn((action: string) => {
+      if (action === READ) {
+        return read();
+      }
+
+      return action === 'management/find' && byName ? Promise.reject(Object.assign(new Error(String(byName)), { _status: byName })) : Promise.resolve();
+    });
     const store = {
       dispatch,
       commit:  jest.fn(),
       getters: {
-        'management/schemaFor': () => (schema ? {} : undefined),
-        'management/byId':      () => undefined,
+        'management/schemaFor': () => (schema ? { collectionMethods: methods } : undefined),
+        'management/byId':      (_type: string, id: string) => (config && id === 'default/templating-home' ? { metadata: { name: 'templating-home' }, ...config } : undefined),
         'management/all':       () => [],
         'prefs/get':            () => ({}),
       },
@@ -48,13 +61,13 @@ describe('usePageViews load', () => {
 
     return views;
   };
-  const actions = (dispatch: jest.Mock) => dispatch.mock.calls.map(([action]) => action);
+  const actions = (dispatch: jest.Mock) => dispatch.mock.calls.map(([action, spec]) => (action === 'management/find' ? `${ action } ${ spec.id }` : action));
 
-  it('reads once when nothing is stored', async() => {
+  it('reads once when nothing is stored, and the published config once by its name', async() => {
     const { store, dispatch } = storeWith();
     const views = await load(store);
 
-    expect(actions(dispatch)).toStrictEqual([READ]);
+    expect(actions(dispatch)).toStrictEqual([READ, BY_NAME]);
     expect(views.loaded.value).toBe(true);
   });
 
@@ -62,9 +75,34 @@ describe('usePageViews load', () => {
     const { store, dispatch } = storeWith({ read: () => Promise.reject(new Error('403')) });
     const views = await load(store);
 
-    expect(actions(dispatch)).toStrictEqual([READ]);
+    expect(actions(dispatch)).toStrictEqual([READ, BY_NAME]);
     expect(views.loaded.value).toBe(true);
     expect(views.views.value.map((view) => 'kind' in view && view.kind)).toStrictEqual(['stock']);
+  });
+
+  describe('who may publish', () => {
+    const mayPublish = async(store: VuexStore) => {
+      const views = await load(store);
+
+      await flushPromises();
+
+      return views.canPublish.value;
+    };
+
+    it('is whoever may change the published config, without reading it again', async() => {
+      const allowed = storeWith({ config: { canUpdate: true } });
+      const refused = storeWith({ config: { canUpdate: false }, methods: ['GET', 'POST'] });
+
+      expect([await mayPublish(allowed.store), await mayPublish(refused.store)]).toStrictEqual([true, false]);
+      expect([...actions(allowed.dispatch), ...actions(refused.dispatch)]).toStrictEqual([READ, READ]);
+    });
+
+    it('is whoever may create ConfigMaps once Rancher says nothing is published, and nobody it refuses', async() => {
+      expect(await mayPublish(storeWith({ methods: ['GET', 'POST'], byName: 404 }).store)).toBe(true);
+      expect(await mayPublish(storeWith({ methods: ['GET', 'POST'], byName: 403 }).store)).toBe(false);
+      expect(await mayPublish(storeWith({ methods: ['GET'], byName: 404 }).store)).toBe(false);
+      expect(await mayPublish(storeWith({ schema: false }).store)).toBe(false);
+    });
   });
 
   it('does not read at all, or wait, when the user has no ConfigMaps to read', async() => {

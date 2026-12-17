@@ -78,6 +78,8 @@ const props = withDefaults(defineProps<{
   page?: string;
   /** What Liz proposed, waiting for approval: tabs of their own after the views, with no menu. */
   drafts?: View[];
+  /** Whether this person may publish and unpublish views: the menus offer neither otherwise. */
+  canPublish?: boolean;
 }>(), {
   drafts:       () => [],
   views:        () => [],
@@ -92,6 +94,7 @@ const props = withDefaults(defineProps<{
   startedFrom:  '',
   drawerOpen:   true,
   page:         '',
+  canPublish:   false,
 });
 
 const emit = defineEmits<BarEmits>();
@@ -680,7 +683,7 @@ const viewBarScroll: Record<string, number> = {};
                   />
                 </rc-dropdown-item>
 
-                <template v-if="!isStock(view)">
+                <template v-if="canPublish && !isStock(view)">
                   <rc-dropdown-separator />
                   <!-- One or the other: a view is published, or it is not. Your copy of a published
                      view can also send its changes to everyone, while it has any. -->

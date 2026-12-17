@@ -1,6 +1,6 @@
 import type { VuexStore } from '@shell/types/store/vuex';
 import {
-  appliedViewScopes, approveDraft, canApproveWidgets, discardDraft, DraftError, generatedViews, generatedWidgets, getPageConfig, isTemplatingEnabled, saveView,
+  appliedViewScopes, approveDraft, canApproveWidgets, canPublishViews, discardDraft, publishedConfigMissing, DraftError, generatedViews, generatedWidgets, getPageConfig, isTemplatingEnabled, saveView,
   setWidgetApproval, toggleTemplating, viewsOffInUrl, widgetApprovals, fetchWidgetChanges
 } from '@pkg/configurable-views/templating/template-engine';
 import { PREF_ENABLED, PREF_VIEWS } from '@pkg/configurable-views/templating/user-prefs';
@@ -108,6 +108,73 @@ describe('getPageConfig', () => {
 
     expect(getPageConfig(store.getters, 'home')).toStrictEqual({ global: set('Org') });
     expect(getPageConfig(store.getters, 'clusterDashboard')).toStrictEqual({});
+  });
+});
+
+describe('who can publish views', () => {
+  // The organization's views, and whether Rancher says this person may change them
+  const published = (canUpdate: boolean) => Object.assign(configMap('templating-home', { home: { global: set('Org') } }), { canUpdate });
+  // What this person may do with ConfigMaps at all: none means they cannot even read them
+  const configMapsAllow = (store: VuexStore, methods?: string[]) => {
+    (store.getters as Record<string, unknown>)['management/schemaFor'] = (type: string) => (type === 'configmap' && methods ? { collectionMethods: methods } : undefined);
+  };
+
+  it('is whoever can change the published views, once there are some, whatever else they may create', () => {
+    const allowed = storeWith([published(true)]).store;
+    const refused = storeWith([published(false)]).store;
+
+    configMapsAllow(refused, ['GET', 'POST']);
+
+    expect(canPublishViews(allowed.getters)).toBe(true);
+    expect(canPublishViews(refused.getters, true)).toBe(false);
+  });
+
+  it('is whoever can create ConfigMaps once Rancher said nothing is published, and nobody who cannot read them', () => {
+    const { store } = storeWith([]);
+
+    configMapsAllow(store, ['GET', 'post']);
+    expect(canPublishViews(store.getters, true)).toBe(true);
+    configMapsAllow(store, ['GET']);
+    expect(canPublishViews(store.getters, true)).toBe(false);
+    configMapsAllow(store);
+    expect(canPublishViews(store.getters, true)).toBe(false);
+  });
+
+  it('is nobody who merely sees nothing published: it may be there, not theirs to read', () => {
+    const { store } = storeWith([]);
+
+    configMapsAllow(store, ['GET', 'POST']);
+    expect(canPublishViews(store.getters)).toBe(false);
+  });
+
+  describe('whether nothing is published', () => {
+    // Rancher's answer to reading the config by its name
+    const answering = (store: VuexStore, status: number | null) => {
+      (store.dispatch as jest.Mock).mockImplementation((action: string) => (action === 'management/find' ? (status ? Promise.reject(Object.assign(new Error(String(status)), { _status: status })) : Promise.resolve({})) : Promise.resolve()));
+    };
+
+    it('is what Rancher says when the config is read by its name: missing, or not this person\'s to read', async() => {
+      const { store } = storeWith([]);
+
+      configMapsAllow(store, ['GET', 'POST']);
+      answering(store, 404);
+      expect(await publishedConfigMissing(store)).toBe(true);
+      answering(store, 403);
+      expect(await publishedConfigMissing(store)).toBe(false);
+      answering(store, null);
+      expect(await publishedConfigMissing(store)).toBe(false);
+    });
+
+    it('is not asked of those who see the config, or cannot use ConfigMaps at all', async() => {
+      const seen = storeWith([published(true)]);
+      const none = storeWith([]);
+
+      configMapsAllow(seen.store, ['GET', 'POST']);
+      configMapsAllow(none.store);
+
+      expect([await publishedConfigMissing(seen.store), await publishedConfigMissing(none.store)]).toStrictEqual([false, false]);
+      expect([...seen.dispatch.mock.calls, ...none.dispatch.mock.calls]).toStrictEqual([]);
+    });
   });
 });
 
