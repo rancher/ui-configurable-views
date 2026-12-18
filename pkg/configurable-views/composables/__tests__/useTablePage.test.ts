@@ -2,6 +2,7 @@ import { defineComponent, nextTick, ref } from 'vue';
 import { mount } from '@vue/test-utils';
 import type { StorePageQuery } from '@pkg/configurable-views/composables/useStorePage';
 import { useTablePage } from '@pkg/configurable-views/composables/useTablePage';
+import { PaginationParamFilter } from '@shell/types/store/pagination.types';
 
 let mockQuery: () => StorePageQuery;
 
@@ -20,14 +21,14 @@ jest.mock('@pkg/configurable-views/composables/useStorePage', () => {
   };
 });
 
-function tablePage() {
+function tablePage(namespace = '') {
   const pageSize = ref(10);
   let page!: ReturnType<typeof useTablePage>;
 
   mount(defineComponent({
     setup() {
       page = useTablePage(() => ({
-        inStore: 'cv-c-2', type: 'pod', pageSize: pageSize.value
+        inStore: 'cv-c-2', type: 'pod', pageSize: pageSize.value, namespace
       }));
 
       return () => null;
@@ -68,5 +69,20 @@ describe('a paged table\'s own page', () => {
     expect(mockQuery()).toStrictEqual({
       inStore: '', type: 'pod', page: 1, pageSize: 10, sort: [], filters: []
     });
+  });
+
+  it("asks only for one namespace's rows, as well as the table views' query", async() => {
+    const { page } = tablePage('rancher-harness');
+    const viewFilter = PaginationParamFilter.createSingleField({ field: 'metadata.name', value: 'web' }) as PaginationParamFilter;
+
+    page.load({
+      page: 1, sort: ['metadata.name'], viewFilters: [viewFilter]
+    });
+    await nextTick();
+
+    const [query, inNamespace] = mockQuery().filters || [];
+
+    expect(query).toStrictEqual(viewFilter);
+    expect(inNamespace.fields).toMatchObject([{ field: 'metadata.namespace', value: 'rancher-harness' }]);
   });
 });

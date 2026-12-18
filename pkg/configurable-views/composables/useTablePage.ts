@@ -1,5 +1,5 @@
 import { computed, ref, watch } from 'vue';
-import type { PaginationParamFilter, PaginationSort } from '@shell/types/store/pagination.types';
+import { PaginationParamFilter, type PaginationParam, type PaginationSort } from '@shell/types/store/pagination.types';
 import { useStorePage } from './useStorePage';
 import type { ResourceRow } from '../templating/types';
 
@@ -17,6 +17,8 @@ export interface TablePageOf {
   inStore: string;
   type: string;
   pageSize: number;
+  /** Only the rows of this namespace; '' or unset, every namespace's. */
+  namespace?: string;
 }
 
 /**
@@ -31,7 +33,11 @@ export function useTablePage<T extends object = ResourceRow>(of: () => TablePage
   const filters = ref<PaginationParamFilter[]>([]);
 
   const read = useStorePage<T>(() => {
-    const { inStore, type, pageSize } = of();
+    const {
+      inStore, type, pageSize, namespace
+    } = of();
+    // The namespace is ANDed with the table views' query, as a filter of its own.
+    const inNamespace: PaginationParam[] = namespace ? [PaginationParamFilter.createSingleField({ field: 'metadata.namespace', value: namespace })] : [];
 
     return {
       inStore: sort.value ? inStore : '',
@@ -39,7 +45,7 @@ export function useTablePage<T extends object = ResourceRow>(of: () => TablePage
       page:    page.value,
       pageSize,
       sort:    sort.value || [],
-      filters: filters.value,
+      filters: [...filters.value, ...inNamespace] as PaginationParamFilter[],
     };
   });
 
