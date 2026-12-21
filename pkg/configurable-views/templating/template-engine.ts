@@ -22,7 +22,7 @@
 import type { VuexStore } from '@shell/types/store/vuex';
 import { CONFIG_MAP, MANAGEMENT } from '@shell/config/types';
 import { PREF_ENABLED, PREF_VIEWS, definePrefs, savePref } from './user-prefs';
-import { migratePageViews } from './view-model';
+import { isStockView, migratePageViews, newId } from './view-model';
 import type { PageViews, View } from './types';
 
 type Getters = VuexStore['getters'];
@@ -193,7 +193,12 @@ function viewMaps(getters: Getters, page: PageKey, type = TYPE_VIEW): ConfigMapM
 
 /** A ConfigMap's view, read as a stored view is, under the id given */
 function viewOf(cm: ConfigMapModel, id: string): View | null {
-  const raw = parse(cm.data?.view) as Record<string, unknown>;
+  return viewFrom(cm.data?.view, id);
+}
+
+/** A view as Liz writes one - JSON of its name, gap and widgets - read as a stored view is, under the id given */
+function viewFrom(json: string | undefined, id: string): View | null {
+  const raw = parse(json) as Record<string, unknown>;
   const [view] = migratePageViews({
     views: [{
       ...raw, id, widgets: withStableIds(raw.widgets, id)
@@ -211,6 +216,36 @@ export function generatedViews(getters: Getters, page: PageKey = PAGE_HOME): Vie
       return view ? [view] : [];
     })
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// ---- a view Liz made for one person ---------------------------------------------------------------
+
+/**
+ * A view Liz made for the person chatting with her, carried whole in the link she answers with -
+ * `?view=new:<the view as JSON>` - instead of stored anywhere. Their own views are in their preferences,
+ * which she cannot write, and a view only its owner sees needs nobody's approval. Opening the link offers
+ * it in the editor as a new view, and the person's own Save keeps it (see usePageViews and useEditSession).
+ */
+export const OFFERED_VIEW_PREFIX = 'new:';
+
+/**
+ * The view in such a link, read as any of Liz's views is, under an id of its own; null when it holds no
+ * view with widgets. It comes from a link, so nothing in it is trusted more than a stored view is.
+ */
+export function offeredView(value: string): View | null {
+  if (!value.startsWith(OFFERED_VIEW_PREFIX)) {
+    return null;
+  }
+
+  const json = value.slice(OFFERED_VIEW_PREFIX.length);
+
+  if (!Array.isArray((parse(json) as Record<string, unknown>).widgets)) {
+    return null;
+  }
+
+  const view = viewFrom(json, newId('view'));
+
+  return view && !isStockView(view) ? view : null;
 }
 
 // ---- views Liz proposed ---------------------------------------------------------------------------

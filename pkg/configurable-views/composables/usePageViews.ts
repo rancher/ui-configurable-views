@@ -3,7 +3,8 @@ import type { VuexStore } from '@shell/types/store/vuex';
 import { useRoute, useRouter } from 'vue-router';
 import type { I18n } from '@shell/composables/useI18n';
 import {
-  isTemplatingEnabled, viewsOffInUrl, appliedViewScopes, saveView, fetchTemplatingConfigMaps, DRAFT_VIEW_PREFIX, GENERATED_VIEW_PREFIX, type PageKey
+  isTemplatingEnabled, viewsOffInUrl, appliedViewScopes, saveView, fetchTemplatingConfigMaps, offeredView, DRAFT_VIEW_PREFIX, GENERATED_VIEW_PREFIX,
+  OFFERED_VIEW_PREFIX, type PageKey
 } from '../templating/template-engine';
 import { definePrefs } from '../templating/user-prefs';
 import { shareRancherState } from '../templating/shell-state';
@@ -329,8 +330,30 @@ export function usePageViews(props: { page: PageKey }, store: VuexStore, t: I18n
   // new one may still be on its way to the store.
   const router = useRouter();
 
-  watch([() => route?.query?.view, views, drafts], ([wanted]) => {
+  /** A view Liz made for this person, from her link, waiting to be opened in the editor (see useEditSession). */
+  const offered = ref<View | null>(null);
+
+  const dropViewQuery = () => {
+    const query = { ...route.query };
+
+    delete query.view;
+    router?.replace({ query })?.catch?.(() => {});
+  };
+
+  watch([() => route?.query?.view, views, drafts, loaded], ([wanted]) => {
     if (typeof wanted !== 'string' || !wanted || editing.value) {
+      return;
+    }
+
+    // A view of their own, carried whole in the link (see offeredView): offered once the page is there, as a
+    // new view the person saves or not. A link that holds none says so.
+    if (wanted.startsWith(OFFERED_VIEW_PREFIX)) {
+      if (loaded.value && templatingEnabled.value) {
+        offered.value = offeredView(wanted);
+        error.value = offered.value ? '' : t('configurableViews.offered.invalid');
+        dropViewQuery();
+      }
+
       return;
     }
 
@@ -342,11 +365,7 @@ export function usePageViews(props: { page: PageKey }, store: VuexStore, t: I18n
     }
 
     setActiveView(id);
-
-    const query = { ...route.query };
-
-    delete query.view;
-    router?.replace({ query })?.catch?.(() => {});
+    dropViewQuery();
   }, { immediate: true });
 
   /**
@@ -435,6 +454,7 @@ export function usePageViews(props: { page: PageKey }, store: VuexStore, t: I18n
     changedIds,
     outdatedIds,
     viewIdFor,
+    offered,
     settleDraft,
     activeView,
     activeDraft,

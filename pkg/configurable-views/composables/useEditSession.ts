@@ -1,4 +1,4 @@
-import { computed } from 'vue';
+import { computed, watch } from 'vue';
 import type { VuexStore } from '@shell/types/store/vuex';
 import type { I18n } from '@shell/composables/useI18n';
 import { saveView, type PageKey } from '../templating/template-engine';
@@ -6,7 +6,7 @@ import { DEFAULT_GAP, newId, newLayoutView, isStockView } from '../templating/vi
 import { stockWidgets, stockView } from '../templating/stock-layouts';
 import { clone, copyOf, viewContent, type PageViewsState } from './usePageViews';
 import type { ConfirmOptions } from './useConfirm';
-import type { LayoutView, View, PageViews } from '../templating/types';
+import type { View, PageViews } from '../templating/types';
 
 // A starting point that is no saved view: Rancher's own page, rebuilt from widgets.
 const STOCK_START = 'stock-page';
@@ -188,7 +188,7 @@ export function useEditSession(
    * A new view starts empty. The starting points on it (see startFrom) put Rancher's own page or a copy
    * of another view on it instead.
    */
-  function newView(): void {
+  function newView(view: View = newLayoutView(t('configurableViews.page.untitled'))): void {
     if (!editing.value) {
       enterEdit({ seedFirst: false });
     }
@@ -199,13 +199,23 @@ export function useEditSession(
       return;
     }
 
-    const view: LayoutView = newLayoutView(t('configurableViews.page.untitled'));
-
     draft.views.push(view);
     pageViews.setActiveView(view.id);
     newViewId.value = view.id;
     startedFrom.value = '';
   }
+
+  // A view Liz made for this person, from her link (see offeredView): a new view in the editor, as if they had
+  // started it, so their own Save keeps it in their views and Cancel leaves nothing behind.
+  watch(pageViews.offered, (view) => {
+    if (!view) {
+      return;
+    }
+
+    pageViews.offered.value = null;
+    newView(clone(view));
+    startedFrom.value = t('configurableViews.page.fromLiz');
+  }, { immediate: true });
 
   const stockStartLabel = computed(() => t('configurableViews.sidebar.startStock', { page: props.title }));
 

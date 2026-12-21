@@ -1,6 +1,6 @@
 import type { VuexStore } from '@shell/types/store/vuex';
 import {
-  appliedViewScopes, approveDraft, canApproveWidgets, discardDraft, DraftError, generatedViews, generatedWidgets, getPageConfig, isTemplatingEnabled, saveView,
+  appliedViewScopes, approveDraft, canApproveWidgets, discardDraft, offeredView, DraftError, generatedViews, generatedWidgets, getPageConfig, isTemplatingEnabled, saveView,
   setWidgetApproval, toggleTemplating, viewsOffInUrl, widgetApprovals, fetchWidgetChanges
 } from '@pkg/configurable-views/templating/template-engine';
 import { PREF_ENABLED, PREF_VIEWS } from '@pkg/configurable-views/templating/user-prefs';
@@ -108,6 +108,36 @@ describe('getPageConfig', () => {
 
     expect(getPageConfig(store.getters, 'home')).toStrictEqual({ global: set('Org') });
     expect(getPageConfig(store.getters, 'clusterDashboard')).toStrictEqual({});
+  });
+});
+
+describe('a view Liz made for one person, in her link', () => {
+  const view = {
+    name:    'Mine',
+    gap:     20,
+    widgets: [{
+      type: 'widget', colSpan: 6, widget: { kind: 'banner', title: 'one' }
+    }]
+  };
+
+  it('is read as any of her views is, under a new id each time, whatever id the link says', () => {
+    const first = offeredView(`new:${ JSON.stringify({ ...view, id: 'cm:liz-view-platform' }) }`);
+    const second = offeredView(`new:${ JSON.stringify(view) }`);
+
+    expect(first && 'widgets' in first ? [first.name, first.widgets.length, typeof first.widgets[0].id] : null).toStrictEqual(['Mine', 1, 'string']);
+    expect([first?.id.startsWith('view-'), second?.id.startsWith('view-'), first?.id === second?.id]).toStrictEqual([true, true, false]);
+  });
+
+  it.each([
+    ['another view\'s id', 'cm:liz-view-platform'],
+    ['no view at all', 'new:'],
+    ['something that is not JSON', 'new:{"name":'],
+    ['a view with no widgets', `new:${ JSON.stringify({ name: 'Mine' }) }`],
+    ['Rancher\'s own page', `new:${ JSON.stringify({
+      name: 'Mine', kind: 'stock', widgets: []
+    }) }`],
+  ])('is nothing for %s', (_, value) => {
+    expect(offeredView(value)).toBeNull();
   });
 });
 

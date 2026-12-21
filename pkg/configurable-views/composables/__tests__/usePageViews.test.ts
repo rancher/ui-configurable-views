@@ -1,3 +1,4 @@
+import { flushPromises } from '@vue/test-utils';
 import type { VuexStore } from '@shell/types/store/vuex';
 import { reactive, ref } from 'vue';
 import { contentHash, copyOf, followPublished, usePageViews } from '@pkg/configurable-views/composables/usePageViews';
@@ -559,3 +560,109 @@ describe('publishing your copy from the editor', () => {
     expect([after.views.outdatedIds.value, shown.widgets.length]).toStrictEqual([[], 3]);
   });
 });
+
+describe('a view Liz made for one person, from her link', () => {
+  const widget = (title: string) => ({
+    type: 'widget', colSpan: 12, widget: { kind: 'banner', title }
+  });
+  // Her link's `view`: the view itself, as she writes it
+  const link = (view: unknown) => `new:${ JSON.stringify(view) }`;
+  const mine = {
+    name: 'Mine', gap: 20, widgets: [widget('one'), widget('two')]
+  };
+
+  // The router takes the link off the URL, as Rancher's does
+  beforeEach(() => {
+    (mockReplace as jest.Mock).mockImplementation((to: { query: Record<string, string> }) => {
+      mockRoute.query = to.query;
+
+      return Promise.resolve();
+    });
+  });
+  afterEach(() => {
+    mockReplace.mockImplementation(() => Promise.resolve());
+  });
+
+  // The Home opened from her link, for someone who has no ConfigMaps to read; writes kept to read back
+  function page(view: string, confirmed = true) {
+    mockRoute.query = { view, other: 'kept' };
+    const prefs: Record<string, unknown> = { 'configurable-views-saved': {} };
+    const dispatch = jest.fn((_action: string, _payload?: unknown) => Promise.resolve());
+    const store = {
+      dispatch,
+      commit:  jest.fn(),
+      getters: {
+        'management/schemaFor': () => undefined,
+        'management/byId':      () => undefined,
+        'management/all':       () => [],
+        'prefs/get':            (key: string) => prefs[key] ?? {},
+      },
+    } as unknown as VuexStore;
+    const views = usePageViews({ page: 'home' }, store, (key: string) => key);
+    const edit = useEditSession(views, {
+      page: 'home', title: 'Home', firstViewName: 'First'
+    }, store, ((key: string) => key) as never, jest.fn().mockResolvedValue(confirmed));
+    const written = (): PageViews | undefined => (dispatch.mock.calls.filter(([action]) => action === 'prefs/set').pop()?.[1] as { value: { home?: PageViews } } | undefined)?.value.home;
+    const opened = async() => {
+      await views.load();
+      await flushPromises();
+    };
+
+    return {
+      views, edit, written, opened
+    };
+  }
+
+  const titles = (view: View | null) => (view && 'widgets' in view ? view.widgets.map((node) => (node.widget as { title?: string }).title) : []);
+
+  it('opens it in the editor as a new view from Liz once the page is there, and takes the link off the URL', async() => {
+    const { views, opened } = page(link(mine));
+
+    expect(views.editing.value).toBe(false);
+
+    await opened();
+
+    expect([views.editing.value, views.isNewView.value, views.activeView.value?.name, views.startedFrom.value]).toStrictEqual([
+      true, true, 'Mine', 'configurableViews.page.fromLiz'
+    ]);
+    expect(titles(views.activeView.value)).toStrictEqual(['one', 'two']);
+    expect(mockReplace).toHaveBeenCalledWith({ query: { other: 'kept' } });
+  });
+
+  it('keeps it in the person\'s own views when they save it, under an id of its own', async() => {
+    const { edit, written, opened } = page(link({ ...mine, id: 'cm:liz-view-platform' }));
+
+    await opened();
+    await edit.save();
+
+    const saved = written()?.views.find((view) => view.name === 'Mine') || null;
+
+    expect(titles(saved)).toStrictEqual(['one', 'two']);
+    expect(saved?.id).toMatch(/^view-/);
+  });
+
+  it('leaves nothing behind when they cancel it', async() => {
+    const {
+      views, edit, written, opened
+    } = page(link(mine));
+
+    await opened();
+    await edit.cancelEdit();
+
+    expect([views.editing.value, views.views.value.some((view) => view.name === 'Mine'), written()]).toStrictEqual([false, false, undefined]);
+  });
+
+  it.each([
+    ['not JSON', 'new:{"name": "Mine", "widgets": ['],
+    ['no widgets', link({ name: 'Mine' })],
+    ['widgets that are not a list', link({ name: 'Mine', widgets: 'all of them' })],
+  ])('says the link holds no view when it has %s, and opens nothing', async(_, view) => {
+    const { views, opened } = page(view);
+
+    await opened();
+
+    expect([views.editing.value, views.error.value]).toStrictEqual([false, 'configurableViews.offered.invalid']);
+    expect(mockReplace).toHaveBeenCalledWith({ query: { other: 'kept' } });
+  });
+});
+

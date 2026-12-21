@@ -56,6 +56,7 @@ configurableViews:
     stockName: Stock Dashboard
     copyOf: "Copy {name}"
     copyName: "{name} copy"
+    fromLiz: Liz
     discard:
       title: Discard changes?
       body: The changes to this view have not been saved. Leaving the editor discards them.
@@ -169,6 +170,8 @@ configurableViews:
       state: By status
       type: By resource type
       namespace: By namespace
+  offered:
+    invalid: This link does not hold a view that can be added.
   outdated:
     changed: "“{name}” was changed for everyone since you made your copy of it, so you do not see those changes."
     differs: "Your copy of “{name}” is not what is published for everyone, which may have changed since you made it."
