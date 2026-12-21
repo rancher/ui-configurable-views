@@ -4,6 +4,7 @@ import { reactive, ref } from 'vue';
 import { contentHash, copyOf, followPublished, usePageViews } from '@pkg/configurable-views/composables/usePageViews';
 import { useViewActions } from '@pkg/configurable-views/composables/useViewActions';
 import { useEditSession } from '@pkg/configurable-views/composables/useEditSession';
+import { viewBarVisible } from '@pkg/configurable-views/composables/useViewBarVisibility';
 import { resizeWidget } from '@pkg/configurable-views/templating/grid-layout';
 import type { LayoutView, PageViews, View } from '@pkg/configurable-views/templating/types';
 
@@ -571,8 +572,9 @@ describe('a view Liz made for one person, from her link', () => {
     name: 'Mine', gap: 20, widgets: [widget('one'), widget('two')]
   };
 
-  // The router takes the link off the URL, as Rancher's does
+  // The router takes the link off the URL, as Rancher's does; the views bar starts hidden, as it is by default
   beforeEach(() => {
+    viewBarVisible.value = false;
     (mockReplace as jest.Mock).mockImplementation((to: { query: Record<string, string> }) => {
       mockRoute.query = to.query;
 
@@ -602,14 +604,17 @@ describe('a view Liz made for one person, from her link', () => {
     const edit = useEditSession(views, {
       page: 'home', title: 'Home', firstViewName: 'First'
     }, store, ((key: string) => key) as never, jest.fn().mockResolvedValue(confirmed));
-    const written = (): PageViews | undefined => (dispatch.mock.calls.filter(([action]) => action === 'prefs/set').pop()?.[1] as { value: { home?: PageViews } } | undefined)?.value.home;
+    const sets = (key: string) => dispatch.mock.calls.filter(([action, payload]) => action === 'prefs/set' && (payload as { key: string }).key === key).map(([, payload]) => (payload as { value: unknown }).value);
+    const written = (): PageViews | undefined => (sets('configurable-views-saved').pop() as { home?: PageViews } | undefined)?.home;
+    // What was saved of the views bar being shown
+    const barSaved = () => sets('configurable-views-bar-visible');
     const opened = async() => {
       await views.load();
       await flushPromises();
     };
 
     return {
-      views, edit, written, opened
+      views, edit, written, barSaved, opened
     };
   }
 
@@ -639,6 +644,37 @@ describe('a view Liz made for one person, from her link', () => {
 
     expect(titles(saved)).toStrictEqual(['one', 'two']);
     expect(saved?.id).toMatch(/^view-/);
+  });
+
+  it('turns the views bar on for them once they keep it, as the header button would: its tab is the way back to it', async() => {
+    const { edit, barSaved, opened } = page(link(mine));
+
+    // While editing the bar shows because of the editor, not because it was turned on
+    await opened();
+    expect([viewBarVisible.value, barSaved()]).toStrictEqual([false, []]);
+
+    await edit.save();
+    await flushPromises();
+
+    expect([viewBarVisible.value, barSaved()]).toStrictEqual([true, [true]]);
+  });
+
+  it('does not touch the views bar for a view they cancel, or a new view of their own making', async() => {
+    const cancelled = page(link(mine));
+
+    await cancelled.opened();
+    await cancelled.edit.cancelEdit();
+
+    expect([viewBarVisible.value, cancelled.barSaved()]).toStrictEqual([false, []]);
+
+    const theirs = page('');
+
+    await theirs.opened();
+    theirs.edit.newView();
+    await theirs.edit.save();
+    await flushPromises();
+
+    expect([viewBarVisible.value, theirs.barSaved(), theirs.written()?.views.length]).toStrictEqual([false, [], 1]);
   });
 
   it('leaves nothing behind when they cancel it', async() => {

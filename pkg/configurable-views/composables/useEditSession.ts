@@ -6,6 +6,7 @@ import { DEFAULT_GAP, newId, newLayoutView, isStockView } from '../templating/vi
 import { stockWidgets, stockView } from '../templating/stock-layouts';
 import { clone, copyOf, viewContent, type PageViewsState } from './usePageViews';
 import type { ConfirmOptions } from './useConfirm';
+import { showViewBar } from './useViewBarVisibility';
 import type { View, PageViews } from '../templating/types';
 
 // A starting point that is no saved view: Rancher's own page, rebuilt from widgets.
@@ -29,6 +30,9 @@ export function useEditSession(
     editing, working, savedBaseline, activeViewId, pinnedView, selectedNodeId, newViewId, startedFrom,
     settingsNodeId, saving, drawerOpen, error, orgViews, activeView, views, dirty,
   } = pageViews;
+
+  /** The new view in the editor that Liz made, until it is saved or dropped. */
+  let fromLiz: string | null = null;
 
   /**
    * With nothing of yours to edit - no views on this page, and the one showing is Rancher's own or
@@ -62,6 +66,7 @@ export function useEditSession(
   }
 
   async function leaveEdit(): Promise<void> {
+    fromLiz = null;
     editing.value = false;
     working.value = null;
     savedBaseline.value = null;
@@ -127,12 +132,20 @@ export function useEditSession(
     saving.value = true;
     error.value = '';
 
+    // Liz's view, kept: the bar is how its owner gets back to it
+    const keptFromLiz = !!fromLiz && draft.views.some((view) => view.id === fromLiz);
+
     try {
       pruneUntouchedForks(draft);
       await saveView(store, 'user', draft, props.page);
       savedBaseline.value = JSON.stringify(draft);
       newViewId.value = null;
       startedFrom.value = '';
+      fromLiz = null;
+
+      if (keptFromLiz) {
+        showViewBar(store);
+      }
 
       if (!keepEditing) {
         await leaveEdit();
@@ -206,7 +219,8 @@ export function useEditSession(
   }
 
   // A view Liz made for this person, from her link (see offeredView): a new view in the editor, as if they had
-  // started it, so their own Save keeps it in their views and Cancel leaves nothing behind.
+  // started it, so their own Save keeps it in their views and Cancel leaves nothing behind. Kept, it turns the
+  // views bar on (see save).
   watch(pageViews.offered, (view) => {
     if (!view) {
       return;
@@ -215,6 +229,7 @@ export function useEditSession(
     pageViews.offered.value = null;
     newView(clone(view));
     startedFrom.value = t('configurableViews.page.fromLiz');
+    fromLiz = view.id;
   }, { immediate: true });
 
   const stockStartLabel = computed(() => t('configurableViews.sidebar.startStock', { page: props.title }));
