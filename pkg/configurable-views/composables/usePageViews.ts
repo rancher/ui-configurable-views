@@ -340,6 +340,30 @@ export function usePageViews(props: { page: PageKey }, store: VuexStore, t: I18n
     router?.replace({ query })?.catch?.(() => {});
   };
 
+  /**
+   * Liz's link as it is in the address: everything after `view=new:`, and what came before it. Not the parsed
+   * query - an `&` in the view starts another parameter there, and a `#` its fragment, which cut it short.
+   * Read as a form is, with + for a space: that is how Rancher rewrites the address of a page it opens
+   * (followed in place, the link keeps its spaces as %20 and has no + - Liz keeps + out of her views).
+   */
+  const offeredLink = (): { value: string; before: Record<string, string> } | null => {
+    const raw = typeof window === 'undefined' ? '' : `${ window.location.search }${ window.location.hash }`;
+    const at = raw.indexOf(`view=${ OFFERED_VIEW_PREFIX }`);
+
+    if (at < 0) {
+      return null;
+    }
+
+    try {
+      return {
+        value:  `${ OFFERED_VIEW_PREFIX }${ decodeURIComponent(raw.slice(at + `view=${ OFFERED_VIEW_PREFIX }`.length).replace(/\+/g, ' ')) }`,
+        before: Object.fromEntries(new URLSearchParams(raw.slice(1, at))),
+      };
+    } catch {
+      return null;
+    }
+  };
+
   watch([() => route?.query?.view, views, drafts, loaded], ([wanted]) => {
     if (typeof wanted !== 'string' || !wanted || editing.value) {
       return;
@@ -349,9 +373,16 @@ export function usePageViews(props: { page: PageKey }, store: VuexStore, t: I18n
     // new view the person saves or not. A link that holds none says so.
     if (wanted.startsWith(OFFERED_VIEW_PREFIX)) {
       if (loaded.value && templatingEnabled.value) {
-        offered.value = offeredView(wanted);
+        const link = offeredLink();
+
+        offered.value = offeredView(link?.value ?? wanted);
         error.value = offered.value ? '' : t('configurableViews.offered.invalid');
-        dropViewQuery();
+        // All of the link goes, the pieces an `&` or a `#` made of it included
+        if (link) {
+          router?.replace({ query: link.before, hash: '' })?.catch?.(() => {});
+        } else {
+          dropViewQuery();
+        }
       }
 
       return;

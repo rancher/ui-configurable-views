@@ -583,6 +583,7 @@ describe('a view Liz made for one person, from her link', () => {
   });
   afterEach(() => {
     mockReplace.mockImplementation(() => Promise.resolve());
+    window.history.replaceState(null, '', '/');
   });
 
   // The Home opened from her link, for someone who has no ConfigMaps to read; writes kept to read back
@@ -675,6 +676,63 @@ describe('a view Liz made for one person, from her link', () => {
     await flushPromises();
 
     expect([viewBarVisible.value, theirs.barSaved(), theirs.written()?.views.length]).toStrictEqual([false, [], 1]);
+  });
+
+  it('reads the view from the address as written, where an & or a # in it would cut the parsed link short', async() => {
+    const view = {
+      name:    'Health & status',
+      gap:     20,
+      widgets: [{
+        type:    'widget',
+        colSpan: 4,
+        widget:  {
+          kind: 'links', title: 'Docs & more', source: 'custom', links: [{ label: 'Upgrades', url: 'https://ranchermanager.docs.rancher.com/getting-started#upgrades' }]
+        }
+      }]
+    };
+    // As the browser has it: what Rancher's router reads as `view` ends at the &
+    const written = encodeURI(JSON.stringify(view));
+
+    window.history.replaceState(null, '', `/dashboard/home?tab=kept&view=new:${ written }`);
+    const { views, opened } = page(`new:${ JSON.stringify(view).split('&')[0] }`);
+
+    await opened();
+
+    const links = (views.activeView.value as LayoutView).widgets[0].widget as { title: string; links: { url: string }[] };
+
+    expect([views.activeView.value?.name, links.title, links.links[0].url]).toStrictEqual(['Health & status', 'Docs & more', 'https://ranchermanager.docs.rancher.com/getting-started#upgrades']);
+    expect(mockReplace).toHaveBeenLastCalledWith({ query: { tab: 'kept' }, hash: '' });
+  });
+
+  it('reads it as Rancher writes the address of a page it opens, spaces as + and the rest re-encoded', async() => {
+    const view = {
+      name:    'Health & status',
+      widgets: [{
+        type: 'widget', colSpan: 12, widget: { kind: 'banner', title: 'Hello there' }
+      }]
+    };
+    // The same link, after Rancher's start-up has rewritten the address as a form would
+    const rewritten = encodeURIComponent(JSON.stringify(view)).replace(/%20/g, '+').replace(/%26/g, '&');
+
+    window.history.replaceState(null, '', `/dashboard/home?view=new:${ rewritten }`);
+    const { views, opened } = page(`new:${ JSON.stringify(view).split('&')[0] }`);
+
+    await opened();
+
+    expect([views.activeView.value?.name, titles(views.activeView.value)]).toStrictEqual(['Health & status', ['Hello there']]);
+  });
+
+  it('offers Liz\'s view as a starting point, so trying another one does not lose it', async() => {
+    const { views, edit, opened } = page(link(mine));
+
+    await opened();
+    expect(edit.startingPoints.value[0]).toStrictEqual({ id: 'liz-view', label: 'configurableViews.page.lizStart' });
+
+    edit.startFrom('');
+    expect(titles(views.activeView.value)).toStrictEqual([]);
+
+    edit.startFrom('liz-view');
+    expect([titles(views.activeView.value), views.startedFrom.value]).toStrictEqual([['one', 'two'], 'configurableViews.page.fromLiz']);
   });
 
   it('leaves nothing behind when they cancel it', async() => {

@@ -4,7 +4,7 @@ import {
   setWidgetApproval, toggleTemplating, viewsOffInUrl, widgetApprovals, fetchWidgetChanges
 } from '@pkg/configurable-views/templating/template-engine';
 import { PREF_ENABLED, PREF_VIEWS } from '@pkg/configurable-views/templating/user-prefs';
-import type { PageViews } from '@pkg/configurable-views/templating/types';
+import type { LayoutView, PageViews } from '@pkg/configurable-views/templating/types';
 
 const MARKER = 'templates.rancher.io/ai-templating';
 
@@ -128,11 +128,38 @@ describe('a view Liz made for one person, in her link', () => {
     expect([first?.id.startsWith('view-'), second?.id.startsWith('view-'), first?.id === second?.id]).toStrictEqual([true, true, false]);
   });
 
+  it('takes only a view of one\'s own from the link: never what would make it a published view, a copy or a proposal, nor its widgets\' ids', () => {
+    const tabs = {
+      type:    'widget',
+      id:      'w-tabs',
+      colSpan: 12,
+      widget:  {
+        kind: 'tabs',
+        tabs: [{
+          id:      'tab-1',
+          name:    'One',
+          widgets: [{
+            type: 'widget', id: 'w-inner', colSpan: 12, widget: { kind: 'banner', title: 'in' }
+          }]
+        }]
+      }
+    };
+    const crafted = offeredView(`new:${ JSON.stringify({
+      ...view, org: true, from: 'view-published', fromHash: 'abc', draft: { replaces: 'liz-view-platform' }, widgets: [{ ...view.widgets[0], id: 'w-1' }, tabs]
+    }) }`) as LayoutView;
+    const ids = [crafted.widgets[0].id, crafted.widgets[1].id, ...(crafted.widgets[1].widget as { tabs: { id: string; widgets: { id: string }[] }[] }).tabs.flatMap((tab) => [tab.id, ...tab.widgets.map((node) => node.id)])];
+
+    expect(['org', 'from', 'fromHash', 'draft'].filter((key) => key in crafted)).toStrictEqual([]);
+    expect(ids.filter((id) => ['w-1', 'w-tabs', 'tab-1', 'w-inner'].includes(id))).toStrictEqual([]);
+    expect(ids.every((id) => id.startsWith(crafted.id))).toBe(true);
+  });
+
   it.each([
     ['another view\'s id', 'cm:liz-view-platform'],
     ['no view at all', 'new:'],
     ['something that is not JSON', 'new:{"name":'],
     ['a view with no widgets', `new:${ JSON.stringify({ name: 'Mine' }) }`],
+    ['a view with an empty list of widgets', `new:${ JSON.stringify({ name: 'Mine', widgets: [] }) }`],
     ['Rancher\'s own page', `new:${ JSON.stringify({
       name: 'Mine', kind: 'stock', widgets: []
     }) }`],

@@ -57,6 +57,7 @@ configurableViews:
     copyOf: "Copy {name}"
     copyName: "{name} copy"
     fromLiz: Liz
+    lizStart: Liz’s view
     discard:
       title: Discard changes?
       body: The changes to this view have not been saved. Leaving the editor discards them.

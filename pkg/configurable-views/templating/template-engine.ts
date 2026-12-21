@@ -229,23 +229,53 @@ export function generatedViews(getters: Getters, page: PageKey = PAGE_HOME): Vie
 export const OFFERED_VIEW_PREFIX = 'new:';
 
 /**
- * The view in such a link, read as any of Liz's views is, under an id of its own; null when it holds no
- * view with widgets. It comes from a link, so nothing in it is trusted more than a stored view is.
+ * The view in such a link, read as any of Liz's views is; null when it holds no widgets. Anyone can write a
+ * link, so only what a view of one's own has is taken from it - its name, spacing and widgets - under ids
+ * of its own: fields such as `org` or `from` would make it pass for a published view, or for someone's copy
+ * of one, and a widget's id is what its own table views are kept under.
  */
 export function offeredView(value: string): View | null {
   if (!value.startsWith(OFFERED_VIEW_PREFIX)) {
     return null;
   }
 
-  const json = value.slice(OFFERED_VIEW_PREFIX.length);
+  const raw = parse(value.slice(OFFERED_VIEW_PREFIX.length)) as Record<string, unknown>;
 
-  if (!Array.isArray((parse(json) as Record<string, unknown>).widgets)) {
+  if (!Array.isArray(raw.widgets) || !raw.widgets.length) {
     return null;
   }
 
-  const view = viewFrom(json, newId('view'));
+  const id = newId('view');
+  const [view] = migratePageViews({
+    views: [{
+      id, name: raw.name, gap: raw.gap, pad: raw.pad, widgets: withStableIds(withoutIds(raw.widgets), id)
+    }]
+  }).views;
 
   return view && !isStockView(view) ? view : null;
+}
+
+/** Widgets, and the tabs and widgets inside them, with no ids: withStableIds gives them new ones. */
+function withoutIds(widgets: unknown): unknown {
+  if (!Array.isArray(widgets)) {
+    return widgets;
+  }
+
+  return widgets.map((node) => {
+    if (!node || typeof node !== 'object') {
+      return node;
+    }
+
+    const { id: _id, ...n } = node as Record<string, unknown>;
+    const widget = n.widget && typeof n.widget === 'object' ? n.widget as Record<string, unknown> : null;
+    const tabs = Array.isArray(widget?.tabs) ? (widget?.tabs as Record<string, unknown>[]).map((tab) => {
+      const { id: _tabId, ...rest } = tab && typeof tab === 'object' ? tab : {};
+
+      return { ...rest, widgets: withoutIds(rest.widgets) };
+    }) : undefined;
+
+    return { ...n, ...(widget && tabs ? { widget: { ...widget, tabs } } : {}) };
+  });
 }
 
 // ---- views Liz proposed ---------------------------------------------------------------------------
