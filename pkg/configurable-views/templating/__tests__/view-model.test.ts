@@ -141,6 +141,16 @@ describe('normalizeWidget', () => {
     expect('viewTabs' in normalizeWidget({ kind: 'table', viewTabs: false })).toBe(false);
   });
 
+  it("keeps a table's namespace only when it names one", () => {
+    expect(normalizeWidget({
+      kind: 'table', resource: 'pod', namespace: 'rancher-harness'
+    }).namespace).toBe('rancher-harness');
+    expect('namespace' in normalizeWidget({
+      kind: 'table', resource: 'pod', namespace: ''
+    })).toBe(false);
+    expect('namespace' in normalizeWidget({ kind: 'overview', namespace: 'rancher-harness' })).toBe(false);
+  });
+
   it('says where a table reads from, Rancher unless it was told otherwise', () => {
     expect(normalizeWidget({
       kind: 'table', resource: 'pod', fromCluster: false

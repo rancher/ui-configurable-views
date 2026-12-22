@@ -261,6 +261,7 @@ export function spacingPresetOf(padding: unknown): string | null {
  *   resource    the Rancher/Kubernetes type it reads (any kind Rancher knows, including CRDs)
  *   cluster     the cluster it shows; '' follows the page (see useWidgetCluster)
  *   fromCluster a table reads a cluster's API (`cluster`, or the page's) rather than Rancher's
+ *   namespace   a table shows only that namespace's rows (table widget)
  *   limit       how many events a page of the events list shows
  *   viewTabs    a table shows its saved-view tabs; `ownViews` keeps views of its own (table widget)
  *   source      'home' — Rancher's own links | 'custom' — the `links` below (links widget)
@@ -296,6 +297,11 @@ export function normalizeWidget(widget: unknown): WidgetSpec {
   }
   if (out.kind === TABLE_KIND) {
     out.fromCluster = w.fromCluster === true;
+
+    // Kept only when set, so stored specs stay small.
+    if (str(w.namespace)) {
+      out.namespace = str(w.namespace);
+    }
   }
 
   // `subtitle` and `image` are banner-only extras; keep them only when set so stored specs stay small.

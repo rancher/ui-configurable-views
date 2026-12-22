@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useStore } from 'vuex';
 import {
   CAPI, CATALOG, INGRESS, LOCAL_CLUSTER, MANAGEMENT
@@ -31,6 +31,9 @@ import type { WidgetSpec } from '../../templating/types';
 // the type would show whichever page was read last. Where it is not, the table is Rancher's
 // PaginatedResourceTable, over every row of the type in the store, which tables of the type share as they are.
 //
+// A table can show only one namespace's rows (`namespace`): a paged table asks the server for them, and one read
+// from the store shows the type's rows in that namespace.
+//
 // It is KEYED on what it asks for (see tableKey): the table reads its saved views once, when it is
 // built, so a new question is a new table.
 
@@ -49,6 +52,7 @@ const LIST_SCOPE = {
 };
 
 const downstream = computed(() => !!props.widget.fromCluster);
+const namespace = computed(() => props.widget.namespace || '');
 const isOpen = useOpenCluster(cluster);
 
 /**
@@ -116,14 +120,33 @@ const pagedHeaders = computed(() => headersFor(true));
 const viewTabs = computed(() => !!props.widget.viewTabs);
 const tableViewsPage = computed(() => (props.widget.ownViews && props.nodeId ? `widget-${ props.nodeId }` : null));
 
-const tableKey = computed(() => JSON.stringify([listed.value, inStore.value, !!schema.value, paged.value, viewTabs.value, tableViewsPage.value]));
+const tableKey = computed(() => JSON.stringify([listed.value, inStore.value, !!schema.value, paged.value, viewTabs.value, tableViewsPage.value, namespace.value]));
 
 // A paged table's own page, read as it asks.
 const {
   rows, loading, args, asked, result, load, reset
 } = useTablePage(() => ({
-  inStore: paged.value ? inStore.value : '', type: listed.value, pageSize: PER_PAGE
+  inStore: paged.value ? inStore.value : '', type: listed.value, pageSize: PER_PAGE, namespace: namespace.value
 }));
+
+// A table of one namespace read from the store: the type is read whole, as PaginatedResourceTable would, and
+// only that namespace's rows are shown.
+const inNamespaceOfStore = computed(() => !!namespace.value && !paged.value && !!schema.value);
+const loadingNamespaceRows = ref(false);
+const namespaceRows = computed(() => (inNamespaceOfStore.value ? (store.getters[`${ inStore.value }/all`]?.(listed.value) || []).filter((row: { metadata?: { namespace?: string } }) => row.metadata?.namespace === namespace.value) : []));
+
+watch(() => (inNamespaceOfStore.value ? `${ inStore.value }/${ listed.value }` : ''), async(key) => {
+  if (!key) {
+    return;
+  }
+
+  loadingNamespaceRows.value = true;
+  try {
+    await store.dispatch(`${ inStore.value }/findAll`, { type: listed.value });
+  } finally {
+    loadingNamespaceRows.value = false;
+  }
+}, { immediate: true });
 
 // A table built anew asks for its first page.
 watch(tableKey, reset);
@@ -139,6 +162,10 @@ const count = computed<number | null>(() => {
 
   if (paged.value) {
     return result.value?.count ?? null;
+  }
+
+  if (inNamespaceOfStore.value) {
+    return namespaceRows.value.length;
   }
 
   return (store.getters[`${ inStore.value }/all`]?.(listed.value) || []).length;
@@ -198,6 +225,24 @@ const message = computed(() => {
       :external-pagination-scope="LIST_SCOPE"
       key-field="id"
       @pagination-changed="load"
+    />
+    <ResourceTable
+      v-else-if="inNamespaceOfStore"
+      :key="tableKey"
+      :schema="schema"
+      :rows="namespaceRows"
+      :headers="headers"
+      :loading="loadingNamespaceRows"
+      :override-in-store="inStore"
+      :table-views="true"
+      :table-view-tabs="viewTabs"
+      :table-views-page="tableViewsPage"
+      :table-actions="false"
+      :row-actions="false"
+      :namespaced="false"
+      :search="false"
+      :rows-per-page="PER_PAGE"
+      key-field="id"
     />
     <PaginatedResourceTable
       v-else
