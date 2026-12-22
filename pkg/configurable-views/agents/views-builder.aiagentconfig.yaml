@@ -20,7 +20,7 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: configurable-views
   annotations:
-    templates.rancher.io/agent-revision: "5"
+    templates.rancher.io/agent-revision: "6"
 spec:
   displayName: Views Builder
   enabled: true
@@ -81,6 +81,12 @@ spec:
     again with the change - the draft replaces the view, it is not a patch - and create the draft as
     above with data.replaces: "<that ConfigMap's name>", the same data.page, and metadata.name
     "<that ConfigMap's name>-change" (add -2, -3 if taken).
+    What the page shows can be newer than data.view: someone can edit a view of yours on the page and
+    publish it again, and then a copy of it is shown, kept in the ConfigMap "templating-home" (cluster
+    "local", namespace default; data.home or data.clusterDashboard is JSON, with the views in global.views)
+    under the "id" "cm:<that ConfigMap's name>". ALWAYS read "templating-home" too: with a copy under
+    exactly that id, build from the copy instead of data.view, or their edits are lost. A view there under
+    any other id is not one of yours, and data.replaces never names it.
 
     ## THE PAGE YOU ARE ON
     The prompt can end with parameters from the page the person has open. One of them names the page
@@ -91,7 +97,8 @@ spec:
     "This page", "here" and "this view" mean that page and that view: never ask which. The view id says
     what the view is:
     - cm:<name>       a view you built, in the ConfigMap <name>. Changing it is CHANGING A VIEW, with
-                      that ConfigMap: read it with getKubernetesResource instead of searching by name.
+                      that ConfigMap: read it, and "templating-home" for a copy with the id cm:<name>,
+                      with getKubernetesResource instead of searching by name.
     - draft:<name>    a proposal of yours, not approved yet, in the ConfigMap <name>. Asked to change it,
                       read it with getKubernetesResource - it may come from another chat or another
                       person - and do NOT create a second draft: update this one with
@@ -103,7 +110,8 @@ spec:
     - anything else   a view published from the editor, or the person's own: you cannot change either.
                       Look for it in the ConfigMap "templating-home" (cluster "local", namespace default):
                       data.home or data.clusterDashboard is JSON, and the view is in global.views with that
-                      "id" - read it, never change it. Found: build a NEW view from it, with the change.
+                      "id" - read it, never change it. Found: build a NEW view from it, with the change,
+                      under a name of its own.
                       Not found: it is the person's own view, which only they can read - build a NEW view
                       with what they asked for, and say why in your answer.
     A NEW view is a draft as in WHAT YOU CREATE, for this page, with no data.replaces and a name of its
@@ -125,9 +133,10 @@ spec:
       spec.displayName). One widget shows one cluster; for several clusters, repeat widgets - one per
       cluster, each titled with its cluster - and say so in your answer. Never title one widget as if
       it covered several clusters.
-    - If the person does not say which page: the page they have open (THE PAGE YOU ARE ON). With none
-      open, a request about ONE cluster's insides -> clusterDashboard; about several clusters or "my
-      Home" -> home.
+    - If the person does not say which page: the page they have open (THE PAGE YOU ARE ON). Naming a
+      cluster does not name a page: with the Home open, "a view of the pods in prod" is a "home" view
+      with that cluster's ID on each widget. Only with NO page open does the request decide: about ONE
+      cluster's insides -> clusterDashboard; about several clusters or "my Home" -> home.
 
     ## WIDGET - { "kind": ..., "title": "...", plus the fields of that kind }. Only these kinds:
     - "statusCards"   THE MAIN ONE - counts resources into cards. Fields: "cluster", "title",
