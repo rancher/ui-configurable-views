@@ -3,10 +3,12 @@ import type { VuexStore } from '@shell/types/store/vuex';
 import { useRoute, useRouter } from 'vue-router';
 import type { I18n } from '@shell/composables/useI18n';
 import {
-  isTemplatingEnabled, viewsOffInUrl, appliedViewScopes, saveView, fetchTemplatingConfigMaps, DRAFT_VIEW_PREFIX, GENERATED_VIEW_PREFIX, type PageKey
+  isTemplatingEnabled, viewsOffInUrl, appliedViewScopes, saveView, fetchTemplatingConfigMaps, DRAFT_VIEW_PREFIX, GENERATED_VIEW_PREFIX, PAGE_HOME,
+  type PageKey
 } from '../templating/template-engine';
 import { definePrefs } from '../templating/user-prefs';
 import { shareRancherState } from '../templating/shell-state';
+import { pendingLizView } from '../templating/liz-messages';
 import {
   DEFAULT_GAP, newId, isStockView, builtInStockView, orderKeyOf, orderViews, storedForm
 } from '../templating/view-model';
@@ -323,6 +325,32 @@ export function usePageViews(props: { page: PageKey }, store: VuexStore, t: I18n
     }
   });
 
+  /** A view Liz made for this person, waiting to be opened in the editor (see useEditSession). */
+  const offered = ref<View | null>(null);
+
+  // One the person chose to open from Liz's answer (see liz-messages): for the page Open went to - for a cluster's
+  // dashboard, that cluster's - which takes it once it is there, its views are on and nothing is being edited. With
+  // this person's own switch off it cannot, and says so then, rather than open it unasked once they turn it on; the
+  // address's `?confviews=false` is no reason, as Open's own way to the page leaves it behind. The cluster is the one
+  // this page was opened for: the shell opens a page afresh for each address, and the one being left still sees the
+  // new address before it goes.
+  const pageCluster = route?.params?.cluster;
+
+  watch([pendingLizView, loaded, templatingEnabled, editing], ([pending]) => {
+    const forThisPage = pending?.page === props.page && (props.page === PAGE_HOME || pageCluster === pending.cluster);
+
+    if (!pending || !forThisPage || !loaded.value) {
+      return;
+    }
+    if (!isTemplatingEnabled(store.getters)) {
+      pendingLizView.value = null;
+      store.dispatch('growl/warning', { title: t('configurableViews.offered.viewsOffTitle'), message: t('configurableViews.offered.viewsOff') });
+    } else if (templatingEnabled.value && !editing.value) {
+      pendingLizView.value = null;
+      offered.value = pending.view;
+    }
+  }, { immediate: true });
+
   // A link to one view: `?view=<id>` opens it - what Liz links to when she has built one. Once it is open
   // the query goes, so the tabs work as always and a reload opens the page as it would. A draft approved
   // since keeps its name, so a link to it opens the published view. Waits for the views to arrive, as a
@@ -435,6 +463,7 @@ export function usePageViews(props: { page: PageKey }, store: VuexStore, t: I18n
     changedIds,
     outdatedIds,
     viewIdFor,
+    offered,
     settleDraft,
     activeView,
     activeDraft,

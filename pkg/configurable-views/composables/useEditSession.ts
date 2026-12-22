@@ -1,4 +1,4 @@
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import type { VuexStore } from '@shell/types/store/vuex';
 import type { I18n } from '@shell/composables/useI18n';
 import { saveView, type PageKey } from '../templating/template-engine';
@@ -6,10 +6,13 @@ import { DEFAULT_GAP, newId, newLayoutView, isStockView } from '../templating/vi
 import { stockWidgets, stockView } from '../templating/stock-layouts';
 import { clone, copyOf, viewContent, type PageViewsState } from './usePageViews';
 import type { ConfirmOptions } from './useConfirm';
-import type { LayoutView, View, PageViews } from '../templating/types';
+import { showViewBar } from './useViewBarVisibility';
+import type { View, PageViews } from '../templating/types';
 
 // A starting point that is no saved view: Rancher's own page, rebuilt from widgets.
 const STOCK_START = 'stock-page';
+/** The starting point a view from Liz has: hers, as she made it. */
+const LIZ_START = 'liz-view';
 
 /**
  * Editing a page's views: the DRAFT, and the way in and out of it.
@@ -29,6 +32,9 @@ export function useEditSession(
     editing, working, savedBaseline, activeViewId, pinnedView, selectedNodeId, newViewId, startedFrom,
     settingsNodeId, saving, drawerOpen, error, orgViews, activeView, views, dirty,
   } = pageViews;
+
+  /** The new view in the editor that Liz made, as she made it, until it is saved or dropped. */
+  const lizView = ref<View | null>(null);
 
   /**
    * With nothing of yours to edit - no views on this page, and the one showing is Rancher's own or
@@ -62,6 +68,7 @@ export function useEditSession(
   }
 
   async function leaveEdit(): Promise<void> {
+    lizView.value = null;
     editing.value = false;
     working.value = null;
     savedBaseline.value = null;
@@ -127,12 +134,20 @@ export function useEditSession(
     saving.value = true;
     error.value = '';
 
+    // Liz's view, kept: the bar is how its owner gets back to it
+    const keptFromLiz = !!lizView.value && draft.views.some((view) => view.id === lizView.value?.id);
+
     try {
       pruneUntouchedForks(draft);
       await saveView(store, 'user', draft, props.page);
       savedBaseline.value = JSON.stringify(draft);
       newViewId.value = null;
       startedFrom.value = '';
+      lizView.value = null;
+
+      if (keptFromLiz) {
+        showViewBar(store);
+      }
 
       if (!keepEditing) {
         await leaveEdit();
@@ -188,7 +203,7 @@ export function useEditSession(
    * A new view starts empty. The starting points on it (see startFrom) put Rancher's own page or a copy
    * of another view on it instead.
    */
-  function newView(): void {
+  function newView(view: View = newLayoutView(t('configurableViews.page.untitled'))): void {
     if (!editing.value) {
       enterEdit({ seedFirst: false });
     }
@@ -199,19 +214,32 @@ export function useEditSession(
       return;
     }
 
-    const view: LayoutView = newLayoutView(t('configurableViews.page.untitled'));
-
     draft.views.push(view);
     pageViews.setActiveView(view.id);
     newViewId.value = view.id;
     startedFrom.value = '';
   }
 
+  // A view Liz made for this person, from her answer (see liz-messages): a new view in the editor, as if they had
+  // started it, so their own Save keeps it in their views and Cancel leaves nothing behind. Kept, it turns the
+  // views bar on (see save).
+  watch(pageViews.offered, (view) => {
+    if (!view) {
+      return;
+    }
+
+    pageViews.offered.value = null;
+    newView(clone(view));
+    startedFrom.value = t('configurableViews.page.fromLiz');
+    lizView.value = clone(view);
+  }, { immediate: true });
+
   const stockStartLabel = computed(() => t('configurableViews.sidebar.startStock', { page: props.title }));
 
   // The starting points a brand-new view offers: empty, Rancher's own page as widgets, or a copy of
   // any view you already have.
   const startingPoints = computed(() => [
+    ...(lizView.value ? [{ id: LIZ_START, label: t('configurableViews.page.lizStart') }] : []),
     { id: STOCK_START, label: stockStartLabel.value },
     ...views.value
       .filter((p) => p.id !== newViewId.value && !isStockView(p))
@@ -223,6 +251,16 @@ export function useEditSession(
     const view = pageViews.workingLayout();
 
     if (!view) {
+      return;
+    }
+
+    // Back to Liz's view as she made it, after trying another starting point
+    if (sourceId === LIZ_START && lizView.value && !isStockView(lizView.value)) {
+      view.widgets = clone(lizView.value.widgets);
+      view.gap = lizView.value.gap;
+      startedFrom.value = t('configurableViews.page.fromLiz');
+      selectedNodeId.value = null;
+
       return;
     }
 

@@ -317,7 +317,7 @@ describe('liz-agents', () => {
     // A change to an agent's spec needs a higher revision, or a copy already in Rancher is never
     // replaced. Change the spec, raise the revision in the file, then record both here.
     const RECORDED: Record<string, { revision: number; sha256: string }> = {
-      'views-builder':  { revision: 3, sha256: 'aee23893ed1a9641cc27294751a3071046cc522f54eddfe955cc27fc5e49bceb' },
+      'views-builder':  { revision: 10, sha256: '149ecbbfc60a36d1d6dba5719654b22e1493f1af37fb282f5f7ed9fb5251fa16' },
       'widget-builder': { revision: 2, sha256: '2a971be84ccc0ca70bf233abd5650b42fb69a5ea580003d38ade8a6eb22c27d8' },
     };
 

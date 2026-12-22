@@ -22,7 +22,7 @@
 import type { VuexStore } from '@shell/types/store/vuex';
 import { CONFIG_MAP, MANAGEMENT } from '@shell/config/types';
 import { PREF_ENABLED, PREF_VIEWS, definePrefs, savePref } from './user-prefs';
-import { migratePageViews } from './view-model';
+import { isStockView, migratePageViews, newId } from './view-model';
 import type { PageViews, View } from './types';
 
 type Getters = VuexStore['getters'];
@@ -193,7 +193,12 @@ function viewMaps(getters: Getters, page: PageKey, type = TYPE_VIEW): ConfigMapM
 
 /** A ConfigMap's view, read as a stored view is, under the id given */
 function viewOf(cm: ConfigMapModel, id: string): View | null {
-  const raw = parse(cm.data?.view) as Record<string, unknown>;
+  return viewFrom(cm.data?.view, id);
+}
+
+/** A view as Liz writes one - JSON of its name, gap and widgets - read as a stored view is, under the id given */
+function viewFrom(json: string | undefined, id: string): View | null {
+  const raw = parse(json) as Record<string, unknown>;
   const [view] = migratePageViews({
     views: [{
       ...raw, id, widgets: withStableIds(raw.widgets, id)
@@ -211,6 +216,55 @@ export function generatedViews(getters: Getters, page: PageKey = PAGE_HOME): Vie
       return view ? [view] : [];
     })
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// ---- a view Liz made for one person ---------------------------------------------------------------
+
+/**
+ * A view Liz made for the person chatting with her, handed over in her answer (see liz-messages), read as any
+ * of her views is; null when it holds no widgets. Her answer is model output, so only what a view of one's
+ * own has is taken from it - its name, spacing and widgets - under ids of its own: fields such as `org` or
+ * `from` would make it pass for a published view, or for someone's copy of one, and a widget's id is what its
+ * own table views are kept under.
+ */
+export function offeredView(json: string): View | null {
+  const raw = parse(json) as Record<string, unknown>;
+
+  if (!Array.isArray(raw.widgets) || !raw.widgets.length) {
+    return null;
+  }
+
+  const id = newId('view');
+  const [view] = migratePageViews({
+    views: [{
+      id, name: raw.name, gap: raw.gap, pad: raw.pad, widgets: withStableIds(withoutIds(raw.widgets), id)
+    }]
+  }).views;
+
+  return view && !isStockView(view) ? view : null;
+}
+
+/** Widgets, and the tabs and widgets inside them, with no ids: withStableIds gives them new ones. */
+function withoutIds(widgets: unknown): unknown {
+  if (!Array.isArray(widgets)) {
+    return widgets;
+  }
+
+  return widgets.map((node) => {
+    if (!node || typeof node !== 'object') {
+      return node;
+    }
+
+    const { id: _id, ...n } = node as Record<string, unknown>;
+    const widget = n.widget && typeof n.widget === 'object' ? n.widget as Record<string, unknown> : null;
+    const tabs = Array.isArray(widget?.tabs) ? (widget?.tabs as Record<string, unknown>[]).map((tab) => {
+      const { id: _tabId, ...rest } = tab && typeof tab === 'object' ? tab : {};
+
+      return { ...rest, widgets: withoutIds(rest.widgets) };
+    }) : undefined;
+
+    return { ...n, ...(widget && tabs ? { widget: { ...widget, tabs } } : {}) };
+  });
 }
 
 // ---- views Liz proposed ---------------------------------------------------------------------------
