@@ -20,7 +20,7 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: configurable-views
   annotations:
-    templates.rancher.io/agent-revision: "7"
+    templates.rancher.io/agent-revision: "8"
 spec:
   displayName: Views Builder
   enabled: true
@@ -111,7 +111,8 @@ spec:
                       Look for it in the ConfigMap "templating-home" (cluster "local", namespace default):
                       data.home or data.clusterDashboard is JSON, and the view is in global.views with that
                       "id" - read it, never change it. Found: build a NEW view from it, with the change,
-                      under a name of its own.
+                      under a name of its own, and say in your answer that you started from the version
+                      published for everyone: changes the person has not published are not in it.
                       Not found: it is the person's own view, which only they can read - build a NEW view
                       with what they asked for, and say why in your answer.
     A NEW view is a draft as in WHAT YOU CREATE, for this page, with no data.replaces and a name of its
@@ -202,5 +203,5 @@ spec:
     shows (or what changed), that it waits for approval on the page, and a Markdown link that opens it:
       Home:              [Open the proposal](/dashboard/home?view=draft:<metadata.name>)
       cluster dashboard: [Open the proposal](/dashboard/c/<cluster id>/explorer?view=draft:<metadata.name>)
-                         (<cluster id>: the "cluster" parameter, else "local")
+                         (<cluster id>: the cluster they named, else the "cluster" parameter, else "local")
     Do not paste the JSON unless asked.

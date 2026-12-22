@@ -18,7 +18,8 @@ import type { PageViewsState } from './usePageViews';
 //                        published or copied has an id of its own, which would not tell her
 //   anything else        a view published from the editor, or this person's own
 // This person's copy of a published view goes out as the published one until they change it: it shows the
-// same, and Liz can read only what is published.
+// same, and Liz can read only what is published. A view they published themselves has one id for both, so
+// after a change she reads the published version, and her instructions have her say so.
 // Her chat drops a value with whitespace in it, so the view's name only goes in the description - the
 // chip's tooltip.
 //
