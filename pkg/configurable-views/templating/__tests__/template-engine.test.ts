@@ -1,10 +1,10 @@
 import type { VuexStore } from '@shell/types/store/vuex';
 import {
-  appliedViewScopes, approveDraft, canApproveWidgets, discardDraft, DraftError, generatedViews, generatedWidgets, getPageConfig, isTemplatingEnabled, saveView,
+  appliedViewScopes, approveDraft, canApproveWidgets, discardDraft, DraftError, generatedViews, generatedWidgets, getPageConfig, isTemplatingEnabled, saveDraft, saveView,
   setWidgetApproval, toggleTemplating, viewsOffInUrl, widgetApprovals, fetchWidgetChanges
 } from '@pkg/configurable-views/templating/template-engine';
 import { PREF_ENABLED, PREF_VIEWS } from '@pkg/configurable-views/templating/user-prefs';
-import type { PageViews } from '@pkg/configurable-views/templating/types';
+import type { PageViews, View } from '@pkg/configurable-views/templating/types';
 
 const MARKER = 'templates.rancher.io/ai-templating';
 
@@ -372,6 +372,93 @@ describe('views Liz proposed', () => {
     await expect(approveDraft(gone.store, 'draft:liz-view-new')).rejects.toStrictEqual(new DraftError('gone'));
     await expect(approveDraft(targetGone.store, 'draft:liz-view-platform-change')).rejects.toStrictEqual(new DraftError('targetGone'));
     expect([...gone.saved, ...targetGone.saved, ...targetGone.removed]).toStrictEqual([]);
+  });
+
+  it('writes a proposal edited by hand back into it, still a proposal of the same change, with no id of the page\'s', async() => {
+    const { store, saved, removed } = draftStore([platform, change]);
+    const [shown] = appliedViewScopes(store.getters, 'home').drafts;
+
+    await saveDraft(store, shown.id, { ...shown, name: 'Platform, by hand' });
+
+    expect(saved.map((cm) => [cm.metadata.name, cm.metadata.labels['templates.rancher.io/type'], cm.data.replaces])).toStrictEqual([
+      ['liz-view-platform-change', 'view-draft', 'liz-view-platform'],
+    ]);
+
+    const view = JSON.parse(saved[0].data.view);
+
+    expect([view.name, view.id, view.draft]).toStrictEqual(['Platform, by hand', undefined, undefined]);
+    expect(view.widgets.map((w: { widget: { kind: string } }) => w.widget.kind)).toStrictEqual(['statusCards']);
+    expect(removed).toStrictEqual([]);
+  });
+
+  describe('over a proposal Liz changed meanwhile', () => {
+    // A proposal at the version given, in a store whose saved copy answers as the API would: 409 when it
+    // is told to, else the new version, which the store then holds
+    function versioned(version: string, answer: 'ok' | 409 = 'ok') {
+      const base = proposal('liz-view-new', { name: 'New', widgets: [] });
+      const model = { ...base, metadata: { ...base.metadata, resourceVersion: version } };
+      const sent: string[] = [];
+
+      const store = {
+        getters: {
+          'management/byId': (_type: string, id: string) => (id === 'default/liz-view-new' ? model : undefined),
+          'management/all':  () => [model],
+        },
+        dispatch: jest.fn((_action: string, spec: { resource: Model }) => {
+          const copy = JSON.parse(JSON.stringify(spec.resource));
+
+          copy.save = () => {
+            sent.push(copy.metadata.resourceVersion);
+            if (answer === 409) {
+              return Promise.reject(Object.defineProperty({}, '_status', { value: 409 }));
+            }
+            model.metadata.resourceVersion = `${ Number(copy.metadata.resourceVersion) + 1 }`;
+
+            return Promise.resolve();
+          };
+
+          return Promise.resolve(copy);
+        }),
+      } as unknown as VuexStore;
+
+      return { store, sent };
+    }
+
+    const edited = (version: string) => ({
+      id: 'draft:liz-view-new', name: 'By hand', gap: 0, pad: 0, widgets: [], draft: { version }
+    } as unknown as View);
+
+    it('names the version the edit started from, and answers with the one written', async() => {
+      const { store, sent } = versioned('7');
+
+      expect(await saveDraft(store, 'draft:liz-view-new', edited('7'))).toBe('8');
+      expect(sent).toStrictEqual(['7']);
+    });
+
+    it('writes nothing when the page already knows Liz changed it', async() => {
+      const { store, sent } = versioned('8');
+
+      await expect(saveDraft(store, 'draft:liz-view-new', edited('7'))).rejects.toStrictEqual(new DraftError('changed'));
+      expect(sent).toStrictEqual([]);
+    });
+
+    it('says so when the API refuses it as changed since', async() => {
+      const { store, sent } = versioned('7', 409);
+
+      await expect(saveDraft(store, 'draft:liz-view-new', edited('7'))).rejects.toStrictEqual(new DraftError('changed'));
+      expect(sent).toStrictEqual(['7']);
+    });
+  });
+
+  it('refuses to write a proposal that is gone, and never writes a published view by mistake', async() => {
+    const { store, saved } = draftStore([platform]);
+    const view = {
+      id: 'draft:liz-view-platform', name: 'Platform', gap: 0, pad: 0, widgets: []
+    } as unknown as View;
+
+    await expect(saveDraft(store, 'draft:liz-view-new', view)).rejects.toStrictEqual(new DraftError('gone'));
+    await expect(saveDraft(store, 'draft:liz-view-platform', view)).rejects.toStrictEqual(new DraftError('gone'));
+    expect(saved).toStrictEqual([]);
   });
 
   it('throws a proposal away, and never a published view by mistake', async() => {
