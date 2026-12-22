@@ -320,7 +320,7 @@ describe('liz-agents', () => {
     // A change to an agent's spec needs a higher revision, or a copy already in Rancher is never
     // replaced. Change the spec, raise the revision in the file, then record both here.
     const RECORDED: Record<string, { revision: number; sha256: string }> = {
-      'views-builder':  { revision: 6, sha256: 'c6f22bb98a2c1abcfbb7634da6a2ff9d33e93f445f5e4f697348ff2f817fed54' },
+      'views-builder':  { revision: 7, sha256: 'af009fc562e836bec8b16366c365f20ed364cd16c477a97bc20004befba2f96e' },
       'widget-builder': { revision: 2, sha256: '2a971be84ccc0ca70bf233abd5650b42fb69a5ea580003d38ade8a6eb22c27d8' },
     };
 
@@ -338,7 +338,7 @@ describe('liz-agents', () => {
     // What useLizContext sends with a prompt, spelled out in the instructions: a rename on either side
     // would leave her with an id she cannot read
     it.each([
-      ...Object.values(LIZ_CONTEXT_TAGS).map((tag) => [`the page context's tag ${ tag }`, `${ tag }:<view id>`]),
+      ...Object.values(LIZ_CONTEXT_TAGS).map((tag) => [`the page context's tag ${ tag }`, ` ${ tag }:<view id> `]),
       ['a view she built', `- ${ GENERATED_VIEW_PREFIX }<name> `],
       ['a view she proposed', `- ${ DRAFT_VIEW_PREFIX }<name> `],
       ["Rancher's own page", `- ${ BUILT_IN_STOCK_ID } `],

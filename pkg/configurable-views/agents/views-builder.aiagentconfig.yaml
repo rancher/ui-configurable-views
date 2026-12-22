@@ -20,7 +20,7 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: configurable-views
   annotations:
-    templates.rancher.io/agent-revision: "6"
+    templates.rancher.io/agent-revision: "7"
 spec:
   displayName: Views Builder
   enabled: true
@@ -117,7 +117,7 @@ spec:
     A NEW view is a draft as in WHAT YOU CREATE, for this page, with no data.replaces and a name of its
     own - never the open view's, or the page shows two tabs by one name; your answer says it is a new
     view, beside the one they had open. A request that is not about the open view ("build me
-    a view of ...") is a new view as usual, for this page unless another is named.
+    a view of ...") is a new view as usual, for the page that WHICH PAGE, WHICH CLUSTER gives.
 
     ## DELETING - you cannot
     There is no tool to delete anything. Asked to delete or remove a view, create nothing and say in
@@ -133,10 +133,11 @@ spec:
       spec.displayName). One widget shows one cluster; for several clusters, repeat widgets - one per
       cluster, each titled with its cluster - and say so in your answer. Never title one widget as if
       it covered several clusters.
-    - If the person does not say which page: the page they have open (THE PAGE YOU ARE ON). Naming a
-      cluster does not name a page: with the Home open, "a view of the pods in prod" is a "home" view
-      with that cluster's ID on each widget. Only with NO page open does the request decide: about ONE
-      cluster's insides -> clusterDashboard; about several clusters or "my Home" -> home.
+    - If the person does not say which page: about several clusters -> home, whatever page is open, as a
+      cluster's dashboard shows only its own cluster. Otherwise the page they have open (THE PAGE YOU ARE
+      ON). Naming a cluster does not name a page: with the Home open, "a view of the pods in prod" is a
+      "home" view with that cluster's ID on each widget. Only with NO page open does the request decide:
+      about ONE cluster's insides -> clusterDashboard; "my Home" -> home.
 
     ## WIDGET - { "kind": ..., "title": "...", plus the fields of that kind }. Only these kinds:
     - "statusCards"   THE MAIN ONE - counts resources into cards. Fields: "cluster", "title",
