@@ -72,8 +72,8 @@ const WidgetCard = defineComponent({
 });
 
 // Rancher's store, the open cluster's (c-1) and the package's own for c-2, each serving pods, which the
-// server pages in the stores given.
-function storeWith(open = 'c-1', pagedIn: string[] = []) {
+// server pages in the stores given - and, when given, the person's "Table Rows per Page" preference.
+function storeWith(open = 'c-1', pagedIn: string[] = [], ...rowsPref: unknown[]) {
   const getters: Record<string, unknown> = {
     'i18n/t':              (key: string) => key,
     clusterReady:          true,
@@ -88,6 +88,10 @@ function storeWith(open = 'c-1', pagedIn: string[] = []) {
     getters[`${ name }/all`] = () => [];
     getters[`${ name }/paginationEnabled`] = ({ context }: { context: string }) => pagedIn.includes(name) && context === 'the package context';
   });
+
+  if (rowsPref.length) {
+    getters['prefs/get'] = (key: string) => (key === 'per-page' ? rowsPref[0] : undefined);
+  }
 
   return { getters, dispatch: jest.fn() };
 }
@@ -181,6 +185,31 @@ describe('a table widget', () => {
     expect(read.query()).toStrictEqual({
       inStore, type: 'pod', page: 1, pageSize: 10, sort: [{ field: 'metadata.name', asc: true }], filters: []
     });
+  });
+
+  it('shows as many rows a page as the person\'s preference says, and reads pages that size', async() => {
+    const all = table({ fromCluster: false }, storeWith('c-1', [], 25));
+    const pagedTable = table({ fromCluster: false }, storeWith('c-1', ['management'], 25));
+
+    pagedTable.paged().vm.$emit('pagination-changed', {
+      page: 1, perPage: 25, sort: ['metadata.name'], descending: false, viewFilters: []
+    });
+    await flushPromises();
+
+    expect([all.rows().attributes('rows-per-page'), pagedTable.paged().props('rowsPerPage'), pagedTable.read.query().pageSize]).toStrictEqual(['25', 25, 25]);
+  });
+
+  it.each([
+    ['not a number', 'many'],
+    ['no rows', 0],
+  ])('shows 10 rows a page, as Rancher\'s lists do, for a stored preference of %s', (_, value) => {
+    expect(table({ fromCluster: false }, storeWith('c-1', [], value)).rows().attributes('rows-per-page')).toBe('10');
+  });
+
+  // Rancher's preferences always answer, with the stored value or the default; this is only the widget's
+  // own guard, should they ever not
+  it('shows 10 rows a page when the preference cannot be read at all', () => {
+    expect(table({ fromCluster: false }, storeWith('c-1', [], undefined)).rows().attributes('rows-per-page')).toBe('10');
   });
 
   it('pages apart from another table of the same type in the same store', async() => {
