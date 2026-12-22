@@ -3,9 +3,9 @@ import SavedViews from '@pkg/configurable-views/pages/SavedViews.vue';
 
 describe('the saved views page', () => {
   // A person's store: no views of their own, and what they may do with ConfigMaps - an organization's
-  // config they see and may or may not change; or none in sight, and what Rancher says when it is read
-  // by its name (missing, or not theirs to read); or no ConfigMaps at all
-  function page({ published, canUpdate = false, unseen }: { published: boolean; canUpdate?: boolean; unseen?: 404 | 403 }) {
+  // config they see and may or may not change; or none in sight, and whether they may create it in its
+  // namespace; or no ConfigMaps at all
+  function page({ published, canUpdate = false, verbs }: { published: boolean; canUpdate?: boolean; verbs?: string[] }) {
     const config = {
       metadata: { name: 'templating-home', namespace: 'default' }, data: { home: '{"global":{"views":[]}}' }, canUpdate
     };
@@ -14,7 +14,7 @@ describe('the saved views page', () => {
       'i18n/exists':          () => true,
       'management/all':       () => [],
       'management/byId':      (_type: string, id: string) => (published && id === 'default/templating-home' ? config : undefined),
-      'management/schemaFor': (type: string) => ((published || unseen) && type === 'configmap' ? { collectionMethods: ['GET', 'POST'] } : undefined),
+      'management/schemaFor': (type: string) => ((published || verbs) && type === 'configmap' ? { collectionMethods: ['GET', 'POST'] } : undefined),
       'prefs/get':            () => null,
       clusterId:              '',
       clusterReady:           false,
@@ -25,7 +25,7 @@ describe('the saved views page', () => {
       global: {
         provide: {
           store: {
-            getters, commit: jest.fn(), dispatch: jest.fn((action: string) => (action === 'management/find' && unseen ? Promise.reject(Object.assign(new Error(String(unseen)), { _status: unseen })) : Promise.resolve()))
+            getters, commit: jest.fn(), dispatch: jest.fn((action: string) => Promise.resolve(action === 'management/request' ? { resourcePermissions: { configmaps: Object.fromEntries((verbs || []).map((verb) => [verb, '/'])) } } : undefined))
           }
         },
         directives: {
@@ -49,12 +49,12 @@ describe('the saved views page', () => {
 
   it('offers to edit what is published to those who may change it, or create it while there is none', async() => {
     expect(await offersYaml(page({ published: true, canUpdate: true }))).toStrictEqual([true, true]);
-    expect(await offersYaml(page({ published: false, unseen: 404 }))).toStrictEqual([true, true]);
+    expect(await offersYaml(page({ published: false, verbs: ['list', 'create'] }))).toStrictEqual([true, true]);
   });
 
-  it('keeps it from those who may not change it, may not read it, or cannot use ConfigMaps at all', async() => {
+  it('keeps it from those who may not change it, may not create it, or cannot use ConfigMaps at all', async() => {
     expect(await offersYaml(page({ published: true, canUpdate: false }))).toStrictEqual([false, false]);
-    expect(await offersYaml(page({ published: false, unseen: 403 }))).toStrictEqual([false, false]);
+    expect(await offersYaml(page({ published: false, verbs: ['list'] }))).toStrictEqual([false, false]);
     expect(await offersYaml(page({ published: false }))).toStrictEqual([false, false]);
   });
 });

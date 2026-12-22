@@ -9,7 +9,7 @@ import Tab from '@shell/components/Tabbed/Tab.vue';
 import { RcButton } from '@components/RcButton';
 import { BLANK_CLUSTER } from '@shell/store/store-types.js';
 import {
-  appliedViewScopes, canPublishViews, fetchTemplatingConfigMaps, publishedConfigMissing, generatedViews, getPageConfig, savePageConfig, PAGE_CLUSTER_DASHBOARD, PAGE_HOME, type PageConfig,
+  appliedViewScopes, canPublishViews, canCreatePublishedConfig, fetchTemplatingConfigMaps, generatedViews, getPageConfig, savePageConfig, PAGE_CLUSTER_DASHBOARD, PAGE_HOME, type PageConfig,
   type PageKey
 } from '../templating/template-engine';
 import { definePrefs } from '../templating/user-prefs';
@@ -47,8 +47,8 @@ const loaded = ref(false);
 
 // Edit YAML writes what everyone sees: only for those who may (see canPublishViews), who are also the
 // only ones the intro tells about it
-const configMissing = ref(false);
-const canPublish = computed(() => canPublishViews(store.getters, configMissing.value));
+const canCreateConfig = ref(false);
+const canPublish = computed(() => canPublishViews(store.getters, canCreateConfig.value));
 const intro = computed(() => [
   t('configurableViews.savedViews.intro', {}, true),
   canPublish.value ? t('configurableViews.savedViews.introYaml', {}, true) : '',
@@ -88,7 +88,7 @@ const pages = computed<PageEntry[]>(() => [
 onMounted(async() => {
   await fetchTemplatingConfigMaps(store);
   loaded.value = true;
-  configMissing.value = await publishedConfigMissing(store);
+  canCreateConfig.value = await canCreatePublishedConfig(store);
 });
 
 /**

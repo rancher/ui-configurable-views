@@ -1,6 +1,6 @@
 import type { VuexStore } from '@shell/types/store/vuex';
 import {
-  appliedViewScopes, approveDraft, canApproveWidgets, canPublishViews, discardDraft, publishedConfigMissing, DraftError, generatedViews, generatedWidgets, getPageConfig, isTemplatingEnabled, saveView,
+  appliedViewScopes, approveDraft, canApproveWidgets, canCreatePublishedConfig, canPublishViews, discardDraft, DraftError, generatedViews, generatedWidgets, getPageConfig, isTemplatingEnabled, saveView,
   setWidgetApproval, toggleTemplating, viewsOffInUrl, widgetApprovals, fetchWidgetChanges
 } from '@pkg/configurable-views/templating/template-engine';
 import { PREF_ENABLED, PREF_VIEWS } from '@pkg/configurable-views/templating/user-prefs';
@@ -114,65 +114,64 @@ describe('getPageConfig', () => {
 describe('who can publish views', () => {
   // The organization's views, and whether Rancher says this person may change them
   const published = (canUpdate: boolean) => Object.assign(configMap('templating-home', { home: { global: set('Org') } }), { canUpdate });
-  // What this person may do with ConfigMaps at all: none means they cannot even read them
-  const configMapsAllow = (store: VuexStore, methods?: string[]) => {
-    (store.getters as Record<string, unknown>)['management/schemaFor'] = (type: string) => (type === 'configmap' && methods ? { collectionMethods: methods } : undefined);
+  // Whether this person may use ConfigMaps anywhere, and may create them somewhere: all the schema says
+  const usesConfigMaps = (store: VuexStore) => {
+    (store.getters as Record<string, unknown>)['management/schemaFor'] = (type: string) => (type === 'configmap' ? { collectionMethods: ['GET', 'POST'] } : undefined);
   };
 
   it('is whoever can change the published views, once there are some, whatever else they may create', () => {
-    const allowed = storeWith([published(true)]).store;
-    const refused = storeWith([published(false)]).store;
-
-    configMapsAllow(refused, ['GET', 'POST']);
-
-    expect(canPublishViews(allowed.getters)).toBe(true);
-    expect(canPublishViews(refused.getters, true)).toBe(false);
+    expect(canPublishViews(storeWith([published(true)]).store.getters)).toBe(true);
+    expect(canPublishViews(storeWith([published(false)]).store.getters, true)).toBe(false);
   });
 
-  it('is whoever can create ConfigMaps once Rancher said nothing is published, and nobody who cannot read them', () => {
+  it('is whoever can create them while none are in sight, and nobody else', () => {
     const { store } = storeWith([]);
 
-    configMapsAllow(store, ['GET', 'post']);
+    usesConfigMaps(store);
+
     expect(canPublishViews(store.getters, true)).toBe(true);
-    configMapsAllow(store, ['GET']);
-    expect(canPublishViews(store.getters, true)).toBe(false);
-    configMapsAllow(store);
-    expect(canPublishViews(store.getters, true)).toBe(false);
-  });
-
-  it('is nobody who merely sees nothing published: it may be there, not theirs to read', () => {
-    const { store } = storeWith([]);
-
-    configMapsAllow(store, ['GET', 'POST']);
     expect(canPublishViews(store.getters)).toBe(false);
   });
 
-  describe('whether nothing is published', () => {
-    // Rancher's answer to reading the config by its name
-    const answering = (store: VuexStore, status: number | null) => {
-      (store.dispatch as jest.Mock).mockImplementation((action: string) => (action === 'management/find' ? (status ? Promise.reject(Object.assign(new Error(String(status)), { _status: status })) : Promise.resolve({})) : Promise.resolve()));
+  describe('who can create them', () => {
+    // A person who sees nothing published, and Rancher's answer when asked what they may do with the
+    // ConfigMaps in `default`
+    const answered = async(answer: () => Promise<unknown>) => {
+      const { store, dispatch } = storeWith([]);
+
+      usesConfigMaps(store);
+      (dispatch as jest.Mock).mockImplementation(answer);
+
+      const allowed = await canCreatePublishedConfig(store);
+
+      expect(dispatch.mock.calls).toStrictEqual([['management/request', { url: '/v1/namespaces/default?checkPermissions=configmaps' }]]);
+
+      return allowed;
     };
+    const verbs = (...names: string[]) => () => Promise.resolve({ resourcePermissions: { configmaps: Object.fromEntries(names.map((name) => [name, '/v1/configmaps/default'])) } });
+    const refused = (status?: number) => () => Promise.reject(Object.assign(new Error('refused'), status ? { _status: status } : {}));
 
-    it('is what Rancher says when the config is read by its name: missing, or not this person\'s to read', async() => {
-      const { store } = storeWith([]);
-
-      configMapsAllow(store, ['GET', 'POST']);
-      answering(store, 404);
-      expect(await publishedConfigMissing(store)).toBe(true);
-      answering(store, 403);
-      expect(await publishedConfigMissing(store)).toBe(false);
-      answering(store, null);
-      expect(await publishedConfigMissing(store)).toBe(false);
+    it.each([
+      ['may list and create the ConfigMaps in the namespace', verbs('list', 'create'), true],
+      ['may only read them there, whatever they may create elsewhere', verbs('get', 'list', 'watch'), false],
+      ['may create them there but not see them', verbs('create'), false],
+      ['may do nothing with them there', () => Promise.resolve({ resourcePermissions: {} }), false],
+      ['is not told', () => Promise.resolve({}), false],
+      ['may not read the namespace (403)', refused(403), false],
+      ['gets an error (500)', refused(500), false],
+      ['gets no answer at all', refused(), false],
+    ])('someone who %s', async(_, answer, expected) => {
+      expect(await answered(answer)).toBe(expected);
     });
 
-    it('is not asked of those who see the config, or cannot use ConfigMaps at all', async() => {
+    it('is not asked of those who see the published views, or cannot use ConfigMaps at all', async() => {
       const seen = storeWith([published(true)]);
       const none = storeWith([]);
 
-      configMapsAllow(seen.store, ['GET', 'POST']);
-      configMapsAllow(none.store);
+      usesConfigMaps(seen.store);
+      (none.store.getters as Record<string, unknown>)['management/schemaFor'] = () => undefined;
 
-      expect([await publishedConfigMissing(seen.store), await publishedConfigMissing(none.store)]).toStrictEqual([false, false]);
+      expect([await canCreatePublishedConfig(seen.store), await canCreatePublishedConfig(none.store)]).toStrictEqual([false, false]);
       expect([...seen.dispatch.mock.calls, ...none.dispatch.mock.calls]).toStrictEqual([]);
     });
   });

@@ -3,7 +3,7 @@ import type { VuexStore } from '@shell/types/store/vuex';
 import { useRoute, useRouter } from 'vue-router';
 import type { I18n } from '@shell/composables/useI18n';
 import {
-  isTemplatingEnabled, viewsOffInUrl, appliedViewScopes, saveView, fetchTemplatingConfigMaps, canPublishViews, publishedConfigMissing, DRAFT_VIEW_PREFIX, GENERATED_VIEW_PREFIX, type PageKey
+  isTemplatingEnabled, viewsOffInUrl, appliedViewScopes, saveView, fetchTemplatingConfigMaps, canPublishViews, canCreatePublishedConfig, DRAFT_VIEW_PREFIX, GENERATED_VIEW_PREFIX, type PageKey
 } from '../templating/template-engine';
 import { definePrefs } from '../templating/user-prefs';
 import { shareRancherState } from '../templating/shell-state';
@@ -213,10 +213,10 @@ export function usePageViews(props: { page: PageKey }, store: VuexStore, t: I18n
   /** The tabs showing a published view, or your copy of one. */
   const publishedIds = computed(() => views.value.filter((p) => p.org || (p.from && orgIds.value.has(p.from))).map((p) => p.id));
 
-  /** Rancher said nothing is published yet, so publishing creates the config (see publishedConfigMissing). */
-  const configMissing = ref(false);
+  /** Nothing is published yet, and this person may create the config (see canCreatePublishedConfig). */
+  const canCreateConfig = ref(false);
   /** Whether this person may publish, change or unpublish what everyone sees (see canPublishViews). */
-  const canPublish = computed(() => canPublishViews(store.getters, configMissing.value));
+  const canPublish = computed(() => canPublishViews(store.getters, canCreateConfig.value));
 
   /** Your copies of a published view that no longer match it: what "Publish your changes" sends. */
   const changedIds = computed(() => {
@@ -369,8 +369,8 @@ export function usePageViews(props: { page: PageKey }, store: VuexStore, t: I18n
     loaded.value = true;
 
     // Only for publishing, so the page does not wait for it
-    publishedConfigMissing(store).then((missing) => {
-      configMissing.value = missing;
+    canCreatePublishedConfig(store).then((allowed) => {
+      canCreateConfig.value = allowed;
     });
   }
 

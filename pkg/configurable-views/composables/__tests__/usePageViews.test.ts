@@ -24,28 +24,33 @@ beforeEach(() => {
 });
 
 const READ = 'management/findLabelSelector';
-// The published config read by its name, when none is in sight: only to know whether publishing may create it
-const BY_NAME = 'management/find default/templating-home';
+// What this person may do with the ConfigMaps in `default`, asked when no published config is in sight:
+// only to know whether publishing may create it
+const MAY_CREATE = 'management/request /v1/namespaces/default?checkPermissions=configmaps';
 
 describe('usePageViews load', () => {
   // A store that can read ConfigMaps, or not (`schema`), and finds nothing in them - or the published
-  // config (`config`); what else this person may do with ConfigMaps (`methods`); and what Rancher answers
-  // when the published config is read by its name (`byName`: found, or the status it refused with)
+  // config (`config`); and what they may do with the ConfigMaps in `default` (`verbs`: none when they may
+  // not read the namespace)
   function storeWith({
-    schema = true, read = () => Promise.resolve([]), methods = ['GET'], config, byName
-  }: { schema?: boolean; read?: () => Promise<unknown>; methods?: string[]; config?: { canUpdate: boolean }; byName?: 404 | 403 } = {}) {
+    schema = true, read = () => Promise.resolve([]), config, verbs
+  }: { schema?: boolean; read?: () => Promise<unknown>; config?: { canUpdate: boolean }; verbs?: string[] } = {}) {
     const dispatch = jest.fn((action: string) => {
       if (action === READ) {
         return read();
       }
 
-      return action === 'management/find' && byName ? Promise.reject(Object.assign(new Error(String(byName)), { _status: byName })) : Promise.resolve();
+      if (action === 'management/request') {
+        return verbs ? Promise.resolve({ resourcePermissions: { configmaps: Object.fromEntries(verbs.map((verb) => [verb, '/'])) } }) : Promise.reject(Object.assign(new Error('403'), { _status: 403 }));
+      }
+
+      return Promise.resolve();
     });
     const store = {
       dispatch,
       commit:  jest.fn(),
       getters: {
-        'management/schemaFor': () => (schema ? { collectionMethods: methods } : undefined),
+        'management/schemaFor': () => (schema ? { collectionMethods: ['GET', 'POST'] } : undefined),
         'management/byId':      (_type: string, id: string) => (config && id === 'default/templating-home' ? { metadata: { name: 'templating-home' }, ...config } : undefined),
         'management/all':       () => [],
         'prefs/get':            () => ({}),
@@ -61,13 +66,13 @@ describe('usePageViews load', () => {
 
     return views;
   };
-  const actions = (dispatch: jest.Mock) => dispatch.mock.calls.map(([action, spec]) => (action === 'management/find' ? `${ action } ${ spec.id }` : action));
+  const actions = (dispatch: jest.Mock) => dispatch.mock.calls.map(([action, spec]) => (action === 'management/request' ? `${ action } ${ spec.url }` : action));
 
-  it('reads once when nothing is stored, and the published config once by its name', async() => {
+  it('reads once when nothing is stored, and asks once whether this person may publish', async() => {
     const { store, dispatch } = storeWith();
     const views = await load(store);
 
-    expect(actions(dispatch)).toStrictEqual([READ, BY_NAME]);
+    expect(actions(dispatch)).toStrictEqual([READ, MAY_CREATE]);
     expect(views.loaded.value).toBe(true);
   });
 
@@ -75,7 +80,7 @@ describe('usePageViews load', () => {
     const { store, dispatch } = storeWith({ read: () => Promise.reject(new Error('403')) });
     const views = await load(store);
 
-    expect(actions(dispatch)).toStrictEqual([READ, BY_NAME]);
+    expect(actions(dispatch)).toStrictEqual([READ, MAY_CREATE]);
     expect(views.loaded.value).toBe(true);
     expect(views.views.value.map((view) => 'kind' in view && view.kind)).toStrictEqual(['stock']);
   });
@@ -89,18 +94,18 @@ describe('usePageViews load', () => {
       return views.canPublish.value;
     };
 
-    it('is whoever may change the published config, without reading it again', async() => {
+    it('is whoever may change the published config, without asking anything more', async() => {
       const allowed = storeWith({ config: { canUpdate: true } });
-      const refused = storeWith({ config: { canUpdate: false }, methods: ['GET', 'POST'] });
+      const refused = storeWith({ config: { canUpdate: false }, verbs: ['list', 'create'] });
 
       expect([await mayPublish(allowed.store), await mayPublish(refused.store)]).toStrictEqual([true, false]);
       expect([...actions(allowed.dispatch), ...actions(refused.dispatch)]).toStrictEqual([READ, READ]);
     });
 
-    it('is whoever may create ConfigMaps once Rancher says nothing is published, and nobody it refuses', async() => {
-      expect(await mayPublish(storeWith({ methods: ['GET', 'POST'], byName: 404 }).store)).toBe(true);
-      expect(await mayPublish(storeWith({ methods: ['GET', 'POST'], byName: 403 }).store)).toBe(false);
-      expect(await mayPublish(storeWith({ methods: ['GET'], byName: 404 }).store)).toBe(false);
+    it('is whoever may create it in its namespace while none is in sight, and nobody else', async() => {
+      expect(await mayPublish(storeWith({ verbs: ['list', 'create'] }).store)).toBe(true);
+      expect(await mayPublish(storeWith({ verbs: ['list'] }).store)).toBe(false);
+      expect(await mayPublish(storeWith().store)).toBe(false);
       expect(await mayPublish(storeWith({ schema: false }).store)).toBe(false);
     });
   });

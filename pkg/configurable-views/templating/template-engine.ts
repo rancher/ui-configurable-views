@@ -545,46 +545,35 @@ export function canApproveWidgets(getters: Getters): boolean {
 }
 
 /**
- * Whether the person signed in can publish views: change `templating-home` - or, once Rancher has said
- * there is none (see publishedConfigMissing), create ConfigMaps. The same RBAC the write itself meets, as
- * for approving widgets: someone who cannot read the ConfigMaps in `default` sees no published views, and
- * is not offered to publish one either.
+ * Whether the person signed in can publish views: change `templating-home`, or create it while there is
+ * none (see canCreatePublishedConfig). The same RBAC the write itself meets, as for approving widgets:
+ * someone who cannot read the ConfigMaps in `default` sees no published views, and is not offered to
+ * publish one either.
  */
-export function canPublishViews(getters: Getters, configMissing = false): boolean {
+export function canPublishViews(getters: Getters, canCreate = false): boolean {
   const config = cmNamed(getters, HOME_CONFIG_NAME);
 
-  if (config) {
-    return !!config.canUpdate;
-  }
-
-  if (!configMissing) {
-    return false;
-  }
-
-  const schema = getters['management/schemaFor']?.(CONFIG_MAP) as { collectionMethods?: string[] } | undefined;
-
-  return !!schema?.collectionMethods?.some((method) => method.toUpperCase() === 'POST');
+  return config ? !!config.canUpdate : canCreate;
 }
 
 /**
- * Whether `templating-home` is missing, as Rancher says it. Not seeing it is not enough: Rancher lists only
- * what the person may read, so someone who may use ConfigMaps in their own namespaces but not in `default`
- * sees none either. Read by its name, it is missing (404), or not theirs to read (403). Asked only of
- * those who see none and may use ConfigMaps at all; anyone else gets no from here without a request.
+ * Whether the person signed in can create `templating-home`, when none is in sight. Asked of Rancher for
+ * the namespace itself: the ConfigMap schema only says they can create one somewhere. They must be able to
+ * list them there too, or not seeing it does not mean it is missing. Whoever may not read the namespace is
+ * refused, and any answer but a clear yes is a no.
  */
-export async function publishedConfigMissing(store: VuexStore): Promise<boolean> {
+export async function canCreatePublishedConfig(store: VuexStore): Promise<boolean> {
   if (cmNamed(store.getters, HOME_CONFIG_NAME) || !store.getters['management/schemaFor']?.(CONFIG_MAP)) {
     return false;
   }
 
   try {
-    await store.dispatch('management/find', {
-      type: CONFIG_MAP, id: `${ NAMESPACE }/${ HOME_CONFIG_NAME }`, opt: { watch: false }
-    });
+    const namespace = await store.dispatch('management/request', { url: `/v1/namespaces/${ NAMESPACE }?checkPermissions=${ CONFIG_MAP }s` });
+    const verbs = namespace?.resourcePermissions?.[`${ CONFIG_MAP }s`];
 
+    return !!verbs?.list && !!verbs?.create;
+  } catch {
     return false;
-  } catch (e) {
-    return (e as { _status?: number })?._status === 404;
   }
 }
 
