@@ -1,3 +1,4 @@
+import { flushPromises } from '@vue/test-utils';
 import type { VuexStore } from '@shell/types/store/vuex';
 import { nextTick, reactive, ref } from 'vue';
 import { contentHash, copyOf, followPublished, usePageViews } from '@pkg/configurable-views/composables/usePageViews';
@@ -23,17 +24,34 @@ beforeEach(() => {
 });
 
 const READ = 'management/findLabelSelector';
+// What this person may do with the ConfigMaps in `default`, asked when no published config is in sight:
+// only to know whether publishing may create it
+const MAY_CREATE = 'management/request /v1/namespaces/default?checkPermissions=configmaps';
 
 describe('usePageViews load', () => {
-  // A store that can read ConfigMaps, or not (`schema`), and finds nothing in them.
-  function storeWith({ schema = true, read = () => Promise.resolve([]) }: { schema?: boolean; read?: () => Promise<unknown> } = {}) {
-    const dispatch = jest.fn((action: string) => (action === READ ? read() : Promise.resolve()));
+  // A store that can read ConfigMaps, or not (`schema`), and finds nothing in them - or the published
+  // config (`config`); and what they may do with the ConfigMaps in `default` (`verbs`: none when they may
+  // not read the namespace)
+  function storeWith({
+    schema = true, read = () => Promise.resolve([]), config, verbs
+  }: { schema?: boolean; read?: () => Promise<unknown>; config?: { canUpdate: boolean }; verbs?: string[] } = {}) {
+    const dispatch = jest.fn((action: string) => {
+      if (action === READ) {
+        return read();
+      }
+
+      if (action === 'management/request') {
+        return verbs ? Promise.resolve({ resourcePermissions: { configmaps: Object.fromEntries(verbs.map((verb) => [verb, '/'])) } }) : Promise.reject(Object.assign(new Error('403'), { _status: 403 }));
+      }
+
+      return Promise.resolve();
+    });
     const store = {
       dispatch,
       commit:  jest.fn(),
       getters: {
-        'management/schemaFor': () => (schema ? {} : undefined),
-        'management/byId':      () => undefined,
+        'management/schemaFor': () => (schema ? { collectionMethods: ['GET', 'POST'] } : undefined),
+        'management/byId':      (_type: string, id: string) => (config && id === 'default/templating-home' ? { metadata: { name: 'templating-home' }, ...config } : undefined),
         'management/all':       () => [],
         'prefs/get':            () => ({}),
       },
@@ -48,13 +66,13 @@ describe('usePageViews load', () => {
 
     return views;
   };
-  const actions = (dispatch: jest.Mock) => dispatch.mock.calls.map(([action]) => action);
+  const actions = (dispatch: jest.Mock) => dispatch.mock.calls.map(([action, spec]) => (action === 'management/request' ? `${ action } ${ spec.url }` : action));
 
-  it('reads once when nothing is stored', async() => {
+  it('reads once when nothing is stored, and asks once whether this person may publish', async() => {
     const { store, dispatch } = storeWith();
     const views = await load(store);
 
-    expect(actions(dispatch)).toStrictEqual([READ]);
+    expect(actions(dispatch)).toStrictEqual([READ, MAY_CREATE]);
     expect(views.loaded.value).toBe(true);
   });
 
@@ -62,9 +80,34 @@ describe('usePageViews load', () => {
     const { store, dispatch } = storeWith({ read: () => Promise.reject(new Error('403')) });
     const views = await load(store);
 
-    expect(actions(dispatch)).toStrictEqual([READ]);
+    expect(actions(dispatch)).toStrictEqual([READ, MAY_CREATE]);
     expect(views.loaded.value).toBe(true);
     expect(views.views.value.map((view) => 'kind' in view && view.kind)).toStrictEqual(['stock']);
+  });
+
+  describe('who may publish', () => {
+    const mayPublish = async(store: VuexStore) => {
+      const views = await load(store);
+
+      await flushPromises();
+
+      return views.canPublish.value;
+    };
+
+    it('is whoever may change the published config, without asking anything more', async() => {
+      const allowed = storeWith({ config: { canUpdate: true } });
+      const refused = storeWith({ config: { canUpdate: false }, verbs: ['list', 'create'] });
+
+      expect([await mayPublish(allowed.store), await mayPublish(refused.store)]).toStrictEqual([true, false]);
+      expect([...actions(allowed.dispatch), ...actions(refused.dispatch)]).toStrictEqual([READ, READ]);
+    });
+
+    it('is whoever may create it in its namespace while none is in sight, and nobody else', async() => {
+      expect(await mayPublish(storeWith({ verbs: ['list', 'create'] }).store)).toBe(true);
+      expect(await mayPublish(storeWith({ verbs: ['list'] }).store)).toBe(false);
+      expect(await mayPublish(storeWith().store)).toBe(false);
+      expect(await mayPublish(storeWith({ schema: false }).store)).toBe(false);
+    });
   });
 
   it('does not read at all, or wait, when the user has no ConfigMaps to read', async() => {

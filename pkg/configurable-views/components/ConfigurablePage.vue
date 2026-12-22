@@ -78,7 +78,7 @@ const grid = ref<InstanceType<typeof WidgetGrid> | null>(null);
 const pageViews = usePageViews(props, store, t);
 const {
   loaded, editing, activeViewId, selectedNodeId, startedFrom, settingsAnchor, saving, drawerOpen, error,
-  templatingEnabled, defaultViewId, views, drafts, publishedIds, changedIds, outdatedIds, orgViews, activeView, activeDraft, isNewView, activeIsStock, widgets, gap, dirty,
+  templatingEnabled, defaultViewId, views, drafts, publishedIds, changedIds, canPublish, outdatedIds, orgViews, activeView, activeDraft, isNewView, activeIsStock, widgets, gap, dirty,
 } = pageViews;
 
 const {
@@ -159,6 +159,7 @@ const barProps = computed(() => ({
   defaultId:    defaultViewId.value,
   publishedIds: publishedIds.value,
   changedIds:   changedIds.value,
+  canPublish:   canPublish.value,
   dirty:        dirty.value,
   saving:       saving.value,
   startedFrom:  startedFrom.value,
@@ -363,6 +364,7 @@ const barListeners = {
         :is-new="isNewView"
         :started-from="startedFrom"
         :starting-points="startingPoints"
+        :can-publish="canPublish"
         @close="drawerOpen = false"
         @add="addFromCatalog"
         @drag-start="onCatalogDragStart"

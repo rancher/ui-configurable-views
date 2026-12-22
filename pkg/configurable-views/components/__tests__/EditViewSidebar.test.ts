@@ -1,3 +1,4 @@
+import { defineComponent } from 'vue';
 import { flushPromises, shallowMount } from '@vue/test-utils';
 import EditViewSidebar from '@pkg/configurable-views/components/EditViewSidebar.vue';
 import CatalogTile from '@pkg/configurable-views/components/CatalogTile.vue';
@@ -43,5 +44,36 @@ describe('the Add tab', () => {
     const generated = wrapper.findAllComponents(CatalogTile).map((tile) => tile.props('entry')).filter((entry) => entry.spec.kind === 'generated');
 
     expect(generated.map((entry) => entry.spec.component)).toStrictEqual(['liz-widget-same']);
+  });
+});
+
+describe('the View tab', () => {
+  const Tabbed = defineComponent({ name: 'Tabbed', template: '<div><slot /></div>' });
+  const view = {
+    id: 'v', name: 'V', gap: 0, pad: 0, widgets: []
+  } as unknown as View;
+
+  async function viewTab(props: Record<string, unknown>) {
+    const wrapper = shallowMount(EditViewSidebar, {
+      props:  { view, ...props },
+      global: {
+        provide: { store: { getters: { 'i18n/t': (key: string) => key } } },
+        stubs:   {
+          Tabbed, Tab: { template: '<div><slot /></div>' }, RcButton: { template: '<button><slot /></button>' }
+        },
+      },
+    });
+
+    wrapper.findComponent(Tabbed).vm.$emit('changed', { selectedName: 'view' });
+    await flushPromises();
+
+    return wrapper;
+  }
+
+  it('offers to publish the view only to those who may publish views', async() => {
+    const offered = (wrapper: Awaited<ReturnType<typeof viewTab>>) => ['setDefault', 'publish', 'delete'].map((action) => wrapper.text().includes(`configurableViews.sidebar.${ action }`));
+
+    expect(offered(await viewTab({ canPublish: true }))).toStrictEqual([true, true, true]);
+    expect(offered(await viewTab({}))).toStrictEqual([true, false, true]);
   });
 });

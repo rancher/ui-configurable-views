@@ -3,7 +3,7 @@ import type { VuexStore } from '@shell/types/store/vuex';
 import { useRoute, useRouter } from 'vue-router';
 import type { I18n } from '@shell/composables/useI18n';
 import {
-  isTemplatingEnabled, viewsOffInUrl, appliedViewScopes, saveView, fetchTemplatingConfigMaps, DRAFT_VIEW_PREFIX, GENERATED_VIEW_PREFIX, type PageKey
+  isTemplatingEnabled, viewsOffInUrl, appliedViewScopes, saveView, fetchTemplatingConfigMaps, canPublishViews, canCreatePublishedConfig, DRAFT_VIEW_PREFIX, GENERATED_VIEW_PREFIX, type PageKey
 } from '../templating/template-engine';
 import { definePrefs } from '../templating/user-prefs';
 import { shareRancherState } from '../templating/shell-state';
@@ -215,6 +215,11 @@ export function usePageViews(props: { page: PageKey }, store: VuexStore, t: I18n
   /** The tabs showing a published view, or your copy of one. */
   const publishedIds = computed(() => views.value.filter((p) => p.org || (p.from && orgIds.value.has(p.from))).map((p) => p.id));
 
+  /** Nothing is published yet, and this person may create the config (see canCreatePublishedConfig). */
+  const canCreateConfig = ref(false);
+  /** Whether this person may publish, change or unpublish what everyone sees (see canPublishViews). */
+  const canPublish = computed(() => canPublishViews(store.getters, canCreateConfig.value));
+
   /** Your copies of a published view that no longer match it: what "Publish your changes" sends. */
   const changedIds = computed(() => {
     const published = new Map(orgViews.value.map((p) => [p.id, viewContent(p)]));
@@ -366,6 +371,11 @@ export function usePageViews(props: { page: PageKey }, store: VuexStore, t: I18n
 
     syncActiveView();
     loaded.value = true;
+
+    // Only for publishing, so the page does not wait for it
+    canCreatePublishedConfig(store).then((allowed) => {
+      canCreateConfig.value = allowed;
+    });
   }
 
   // Views also arrive from elsewhere - Liz builds one into a ConfigMap of its own while the page is
@@ -438,6 +448,7 @@ export function usePageViews(props: { page: PageKey }, store: VuexStore, t: I18n
     drafts,
     publishedIds,
     changedIds,
+    canPublish,
     outdatedIds,
     viewIdFor,
     settleDraft,

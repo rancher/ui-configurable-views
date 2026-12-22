@@ -220,9 +220,9 @@ export function useViewActions(
    * fork of it stays, and simply stops being a fork: its `from` now points at nothing, which reads as
    * a plain personal view.
    *
-   * Whether this is ALLOWED is not decided here: publishing writes the same ConfigMap with no check of
-   * its own, so a check here would only be a suggestion. The write goes to the API and its RBAC
-   * answers — a user who may not remove it gets that back as the error below.
+   * Offered only to those who may publish (see canPublishViews), as publishing is: it writes the same
+   * ConfigMap. The write still goes to the API and its RBAC has the last word — a refusal comes back as
+   * the error below.
    */
   async function unpublishView(id: string): Promise<void> {
     const view = pageViews.viewById(id);
