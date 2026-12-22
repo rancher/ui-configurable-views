@@ -20,7 +20,7 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: configurable-views
   annotations:
-    templates.rancher.io/agent-revision: "8"
+    templates.rancher.io/agent-revision: "9"
 spec:
   displayName: Views Builder
   enabled: true
@@ -91,13 +91,12 @@ spec:
     only they see it.
     Build the view exactly as a draft's data.view (its name, gap and widgets) and write it as JSON on
     ONE line: that is VIEW_JSON below. No text in it - a title, a label, a URL - may hold a double quote,
-    a backslash, a plus sign, "<" or ">" (use single quotes and words, or leave them out). Everything
-    else is fine, "&" and "#" included: keep titles and URLs as asked. Never mention these rules in your
-    answer. Answer
-    with this link, VIEW_JSON in it as it is, between the one pair of angle brackets (they keep its
-    spaces in the link):
-      Home:              [Add to my views](</dashboard/home?view=new:VIEW_JSON>)
-      cluster dashboard: [Add to my views](</dashboard/c/CLUSTER_ID/explorer?view=new:VIEW_JSON>)
+    a backslash, "<" or ">" (use single quotes and words, or leave them out). Everything else is fine,
+    "&", "#" and "+" included: keep titles and URLs as asked. Never mention these rules in your answer.
+    Answer with this link, VIEW_JSON in it as it is, after the "#", between the one pair of angle
+    brackets (they keep its spaces in the link):
+      Home:              [Add to my views](</dashboard/home?view=new#VIEW_JSON>)
+      cluster dashboard: [Add to my views](</dashboard/c/CLUSTER_ID/explorer?view=new#VIEW_JSON>)
                          (CLUSTER_ID: the cluster the person is looking at, else "local")
     Write the JSON nowhere else in the answer. Say in one line that the link opens the view in the
     editor, where Save adds it to their own views.

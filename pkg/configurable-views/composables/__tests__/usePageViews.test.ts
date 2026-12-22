@@ -1,4 +1,5 @@
 import { flushPromises } from '@vue/test-utils';
+import { normalizeURL } from 'ufo';
 import type { VuexStore } from '@shell/types/store/vuex';
 import { reactive, ref } from 'vue';
 import { contentHash, copyOf, followPublished, usePageViews } from '@pkg/configurable-views/composables/usePageViews';
@@ -9,7 +10,7 @@ import { resizeWidget } from '@pkg/configurable-views/templating/grid-layout';
 import type { LayoutView, PageViews, View } from '@pkg/configurable-views/templating/types';
 
 // The page's URL, which a test can give a query, and where the query is replaced
-const mockRoute: { query: Record<string, string> } = { query: {} };
+const mockRoute: { query: Record<string, string>; hash?: string } = { query: {} };
 const mockReplace = jest.fn(() => Promise.resolve());
 
 jest.mock('vue-router', () => ({ useRoute: () => mockRoute, useRouter: () => ({ replace: mockReplace }) }));
@@ -566,8 +567,8 @@ describe('a view Liz made for one person, from her link', () => {
   const widget = (title: string) => ({
     type: 'widget', colSpan: 12, widget: { kind: 'banner', title }
   });
-  // Her link's `view`: the view itself, as she writes it
-  const link = (view: unknown) => `new:${ JSON.stringify(view) }`;
+  // Her link's fragment: the view itself, as she writes it (`?view=new#<the view>`)
+  const link = (view: unknown) => JSON.stringify(view);
   const mine = {
     name: 'Mine', gap: 20, widgets: [widget('one'), widget('two')]
   };
@@ -575,20 +576,23 @@ describe('a view Liz made for one person, from her link', () => {
   // The router takes the link off the URL, as Rancher's does; the views bar starts hidden, as it is by default
   beforeEach(() => {
     viewBarVisible.value = false;
-    (mockReplace as jest.Mock).mockImplementation((to: { query: Record<string, string> }) => {
+    mockRoute.hash = '';
+    (mockReplace as jest.Mock).mockImplementation((to: { query: Record<string, string>; hash?: string }) => {
       mockRoute.query = to.query;
+      mockRoute.hash = to.hash ?? mockRoute.hash;
 
       return Promise.resolve();
     });
   });
   afterEach(() => {
     mockReplace.mockImplementation(() => Promise.resolve());
-    window.history.replaceState(null, '', '/');
   });
 
-  // The Home opened from her link, for someone who has no ConfigMaps to read; writes kept to read back
-  function page(view: string, confirmed = true) {
-    mockRoute.query = { view, other: 'kept' };
+  // The Home opened from her link - its fragment as Rancher's router hands it over, decoded - or without one,
+  // for someone who has no ConfigMaps to read; writes kept to read back
+  function page(fragment: string | null, confirmed = true) {
+    mockRoute.query = fragment === null ? { other: 'kept' } : { view: 'new', other: 'kept' };
+    mockRoute.hash = fragment === null ? '' : `#${ fragment }`;
     const prefs: Record<string, unknown> = { 'configurable-views-saved': {} };
     const dispatch = jest.fn((_action: string, _payload?: unknown) => Promise.resolve());
     const store = {
@@ -632,7 +636,7 @@ describe('a view Liz made for one person, from her link', () => {
       true, true, 'Mine', 'configurableViews.page.fromLiz'
     ]);
     expect(titles(views.activeView.value)).toStrictEqual(['one', 'two']);
-    expect(mockReplace).toHaveBeenCalledWith({ query: { other: 'kept' } });
+    expect(mockReplace).toHaveBeenCalledWith({ query: { other: 'kept' }, hash: '' });
   });
 
   it('keeps it in the person\'s own views when they save it, under an id of its own', async() => {
@@ -668,7 +672,7 @@ describe('a view Liz made for one person, from her link', () => {
 
     expect([viewBarVisible.value, cancelled.barSaved()]).toStrictEqual([false, []]);
 
-    const theirs = page('');
+    const theirs = page(null);
 
     await theirs.opened();
     theirs.edit.newView();
@@ -678,48 +682,40 @@ describe('a view Liz made for one person, from her link', () => {
     expect([viewBarVisible.value, theirs.barSaved(), theirs.written()?.views.length]).toStrictEqual([false, [], 1]);
   });
 
-  it('reads the view from the address as written, where an & or a # in it would cut the parsed link short', async() => {
+  it('reads it whole from the fragment, which Rancher keeps as it is when it rewrites the address of a page it opens', async() => {
+    const grafana = (board: string) => `https://grafana.example/d/${ board }?orgId=1&from=now-6h&to=now`;
     const view = {
       name:    'Health & status',
       gap:     20,
       widgets: [{
         type:    'widget',
-        colSpan: 4,
+        colSpan: 6,
         widget:  {
-          kind: 'links', title: 'Docs & more', source: 'custom', links: [{ label: 'Upgrades', url: 'https://ranchermanager.docs.rancher.com/getting-started#upgrades' }]
+          kind:   'links',
+          title:  'Docs & dashboards',
+          source: 'custom',
+          links:  [
+            { label: 'Upgrades', url: 'https://ranchermanager.docs.rancher.com/getting-started#upgrades' },
+            { label: 'Nodes', url: grafana('nodes') },
+            { label: 'Pods', url: `${ grafana('pods') }#panel+2` },
+          ]
         }
       }]
     };
-    // As the browser has it: what Rancher's router reads as `view` ends at the &
-    const written = encodeURI(JSON.stringify(view));
+    // Opened in a new tab: Rancher's start-up rewrites the address (its query split and grouped by name), then
+    // its router hands the page the fragment, decoded
+    const rewritten = normalizeURL(`/dashboard/home?tab=kept&view=new#${ encodeURI(JSON.stringify(view)) }`);
+    const { views, opened } = page(decodeURIComponent(rewritten.slice(rewritten.indexOf('#') + 1)));
 
-    window.history.replaceState(null, '', `/dashboard/home?tab=kept&view=new:${ written }`);
-    const { views, opened } = page(`new:${ JSON.stringify(view).split('&')[0] }`);
-
+    mockRoute.query = { tab: 'kept', view: 'new' };
     await opened();
 
     const links = (views.activeView.value as LayoutView).widgets[0].widget as { title: string; links: { url: string }[] };
 
-    expect([views.activeView.value?.name, links.title, links.links[0].url]).toStrictEqual(['Health & status', 'Docs & more', 'https://ranchermanager.docs.rancher.com/getting-started#upgrades']);
+    expect([views.activeView.value?.name, links.title, ...links.links.map((l) => l.url)]).toStrictEqual([
+      'Health & status', 'Docs & dashboards', 'https://ranchermanager.docs.rancher.com/getting-started#upgrades', grafana('nodes'), `${ grafana('pods') }#panel+2`
+    ]);
     expect(mockReplace).toHaveBeenLastCalledWith({ query: { tab: 'kept' }, hash: '' });
-  });
-
-  it('reads it as Rancher writes the address of a page it opens, spaces as + and the rest re-encoded', async() => {
-    const view = {
-      name:    'Health & status',
-      widgets: [{
-        type: 'widget', colSpan: 12, widget: { kind: 'banner', title: 'Hello there' }
-      }]
-    };
-    // The same link, after Rancher's start-up has rewritten the address as a form would
-    const rewritten = encodeURIComponent(JSON.stringify(view)).replace(/%20/g, '+').replace(/%26/g, '&');
-
-    window.history.replaceState(null, '', `/dashboard/home?view=new:${ rewritten }`);
-    const { views, opened } = page(`new:${ JSON.stringify(view).split('&')[0] }`);
-
-    await opened();
-
-    expect([views.activeView.value?.name, titles(views.activeView.value)]).toStrictEqual(['Health & status', ['Hello there']]);
   });
 
   it('offers Liz\'s view as a starting point, so trying another one does not lose it', async() => {
@@ -747,7 +743,7 @@ describe('a view Liz made for one person, from her link', () => {
   });
 
   it.each([
-    ['not JSON', 'new:{"name": "Mine", "widgets": ['],
+    ['not JSON', '{"name": "Mine", "widgets": ['],
     ['no widgets', link({ name: 'Mine' })],
     ['widgets that are not a list', link({ name: 'Mine', widgets: 'all of them' })],
   ])('says the link holds no view when it has %s, and opens nothing', async(_, view) => {
@@ -756,7 +752,7 @@ describe('a view Liz made for one person, from her link', () => {
     await opened();
 
     expect([views.editing.value, views.error.value]).toStrictEqual([false, 'configurableViews.offered.invalid']);
-    expect(mockReplace).toHaveBeenCalledWith({ query: { other: 'kept' } });
+    expect(mockReplace).toHaveBeenCalledWith({ query: { other: 'kept' }, hash: '' });
   });
 });
 
