@@ -31,6 +31,7 @@ describe('useLizContext', () => {
     const views = [
       view('cm:liz-view-platform', 'Platform'), view('built-in-stock', 'Home', 'stock'), view('draft:liz-view-health', 'Health'),
       view('panel-home', 'Stock Dashboard', 'stock'), view('view-mulx6u8jl', 'Rebuilt Home'),
+      { ...view('view-mxz0xku81', 'Fleet'), from: 'cm:liz-view-fleet' },
     ];
     const activeViewId = ref(views[0].id);
     const state = {
@@ -39,6 +40,9 @@ describe('useLizContext', () => {
       editing:           ref(false),
       activeViewId,
       activeView:        computed(() => views.find((v) => v.id === activeViewId.value) || null),
+      // The published views' tabs, and which of them are this person's copies with changes of their own
+      publishedIds:      ref(['cm:liz-view-platform', 'view-mxz0xku81']),
+      changedIds:        ref<string[]>([]),
       activeIsStock:     computed(() => isStockView(views.find((v) => v.id === activeViewId.value))),
     };
     const store = createStore({ modules: withContext ? { 'ui-context': { namespaced: true, ...uiContext } } : {} });
@@ -116,6 +120,26 @@ describe('useLizContext', () => {
     expect(all()).toStrictEqual([{
       tag: 'home-view', value: 'view-mulx6u8jl', description: 'Home view: Rebuilt Home', icon: 'icon-home'
     }]);
+  });
+
+  it('names your copy of a published view as the published one, which is all she can read, until you change it', async() => {
+    const { state, all } = setUp();
+    const sent = async() => {
+      await settled();
+
+      return (all() as { value: string }[]).map(({ value }) => value);
+    };
+
+    state.activeViewId.value = 'view-mxz0xku81';
+    expect(await sent()).toStrictEqual(['cm:liz-view-fleet']);
+
+    state.changedIds.value = ['view-mxz0xku81'];
+    expect(await sent()).toStrictEqual(['view-mxz0xku81']);
+
+    // Unpublished since: the copy is a view of your own
+    state.changedIds.value = [];
+    state.publishedIds.value = [];
+    expect(await sent()).toStrictEqual(['view-mxz0xku81']);
   });
 
   it('keeps one item when the view changes before the shell has answered the first add', async() => {
