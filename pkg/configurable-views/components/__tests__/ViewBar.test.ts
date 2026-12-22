@@ -1,3 +1,4 @@
+import { nextTick } from 'vue';
 import { mount } from '@vue/test-utils';
 import ViewBar from '@pkg/configurable-views/components/ViewBar.vue';
 import ViewTab from '@pkg/configurable-views/components/ViewTab.vue';
@@ -95,6 +96,20 @@ describe('the bar and what Liz proposed', () => {
     await button(proposal.id).trigger('keydown', { key: 'ArrowRight' });
 
     expect(wrapper.emitted('select')).toStrictEqual([['other']]);
+  });
+
+  // What the bar puts on a tab from outside has to reach the tab's box: its id, its look while held, and the drag
+  it('drags a view by its tab', async() => {
+    const wrapper = bar({ views: [view('stock'), view('mine'), view('other')] });
+    const tab = wrapper.find('[data-testid="configurable-views-tab-mine"]');
+
+    await tab.trigger('mousedown', { button: 0, clientX: 0 });
+    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 50 }));
+    await nextTick();
+
+    expect([wrapper.find('.vbar__list').classes('is-reordering'), tab.classes('held')]).toStrictEqual([true, true]);
+
+    wrapper.unmount();
   });
 
   it('says where the changes go while a proposal is edited', () => {

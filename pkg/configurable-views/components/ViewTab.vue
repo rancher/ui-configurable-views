@@ -91,12 +91,14 @@ defineExpose({
 </script>
 
 <template>
-  <!-- The name box and the tab are branches of ONE root, the tab's box, so Vue never reuses the
-     <button> as the <input> (or the other way round) when the open view changes -->
   <div
     class="vbar__slot"
     :class="{ 'vbar__slot--active': active, 'vbar__slot--field': renaming }"
   >
+    <!-- The name box and the tab are branches of ONE root, the tab's box, so Vue never reuses the
+       <button> as the <input> (or the other way round) when the open view changes. Nothing goes beside
+       that root, not even a comment: a dev build counts it as a second one, and drops what the bar puts
+       on the tab (its drag, its look while held, its id) -->
     <input
       v-if="renaming"
       ref="nameInput"
