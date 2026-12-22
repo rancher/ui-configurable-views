@@ -172,7 +172,10 @@ configurableViews:
       type: By resource type
       namespace: By namespace
   offered:
-    invalid: This link does not hold a view that can be added.
+    title: Liz made a view for you
+    message: "Open “{name}” in the editor to add it to your own views."
+    open: Open
+    invalid: Her answer has a view that can’t be added.
   outdated:
     changed: "“{name}” was changed for everyone since you made your copy of it, so you do not see those changes."
     differs: "Your copy of “{name}” is not what is published for everyone, which may have changed since you made it."

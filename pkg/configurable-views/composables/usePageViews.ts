@@ -3,11 +3,11 @@ import type { VuexStore } from '@shell/types/store/vuex';
 import { useRoute, useRouter } from 'vue-router';
 import type { I18n } from '@shell/composables/useI18n';
 import {
-  isTemplatingEnabled, viewsOffInUrl, appliedViewScopes, saveView, fetchTemplatingConfigMaps, offeredView, DRAFT_VIEW_PREFIX, GENERATED_VIEW_PREFIX,
-  OFFERED_VIEW, type PageKey
+  isTemplatingEnabled, viewsOffInUrl, appliedViewScopes, saveView, fetchTemplatingConfigMaps, DRAFT_VIEW_PREFIX, GENERATED_VIEW_PREFIX, type PageKey
 } from '../templating/template-engine';
 import { definePrefs } from '../templating/user-prefs';
 import { shareRancherState } from '../templating/shell-state';
+import { pendingLizView } from '../templating/liz-messages';
 import {
   DEFAULT_GAP, newId, isStockView, builtInStockView, orderKeyOf, orderViews, storedForm
 } from '../templating/view-model';
@@ -330,8 +330,17 @@ export function usePageViews(props: { page: PageKey }, store: VuexStore, t: I18n
   // new one may still be on its way to the store.
   const router = useRouter();
 
-  /** A view Liz made for this person, from her link, waiting to be opened in the editor (see useEditSession). */
+  /** A view Liz made for this person, waiting to be opened in the editor (see useEditSession). */
   const offered = ref<View | null>(null);
+
+  // One the person chose to open from Liz's answer (see liz-messages): taken by the page it is for, once the page is
+  // there, its views are on and nothing is being edited
+  watch([pendingLizView, loaded, templatingEnabled, editing], ([pending]) => {
+    if (pending?.page === props.page && loaded.value && templatingEnabled.value && !editing.value) {
+      pendingLizView.value = null;
+      offered.value = pending.view;
+    }
+  }, { immediate: true });
 
   const dropViewQuery = () => {
     const query = { ...route.query };
@@ -342,21 +351,6 @@ export function usePageViews(props: { page: PageKey }, store: VuexStore, t: I18n
 
   watch([() => route?.query?.view, views, drafts, loaded], ([wanted]) => {
     if (typeof wanted !== 'string' || !wanted || editing.value) {
-      return;
-    }
-
-    // A view of their own, carried whole in the link's fragment (see OFFERED_VIEW): offered once the page is
-    // there, as a new view the person saves or not. A link that holds none says so. Both go from the address.
-    if (wanted === OFFERED_VIEW) {
-      if (loaded.value && templatingEnabled.value) {
-        const query = { ...route.query };
-
-        delete query.view;
-        offered.value = offeredView((route.hash || '').replace(/^#/, ''));
-        error.value = offered.value ? '' : t('configurableViews.offered.invalid');
-        router?.replace({ query, hash: '' })?.catch?.(() => {});
-      }
-
       return;
     }
 

@@ -11,6 +11,7 @@ import { toggleViewBar, viewBarLocked, viewBarVisible } from './composables/useV
 import { forgetClusterStores } from './composables/useClusterStore';
 import { pagedStores } from './templating/table-paging';
 import { keepStockPages, unmarkStockRoutes, type RouteSource } from './templating/stock-pages';
+import { listenForLizViews, lizViewInvalid, offerLizView } from './templating/liz-messages';
 
 /** What a header action runs with as `this`: the header, with the store and the shell API on it. */
 interface HeaderContext {
@@ -41,7 +42,7 @@ const toggleViews: Action = {
 /** What the shell hands an extension as it starts it, beside the plugin: the parts read here. */
 interface InitContext {
   app?: { router?: RouteSource };
-  store?: { $router?: RouteSource };
+  store?: VuexStore & { $router?: RouteSource };
 }
 
 /** Init the package */
@@ -76,6 +77,12 @@ export default function(plugin: IPlugin, context?: InitContext): void {
     component: ClusterDashboard,
   });
   unmarkStockRoutes(plugin);
+
+  // A view Liz made for the person chatting with her, in her answer: offered wherever they are (see liz-messages)
+  const store = context?.store;
+  const stopLizViews = store ? listenForLizViews(store, (offer) => offerLizView(store, offer), () => lizViewInvalid(store)) : () => undefined;
+
+  plugin.addUninstallHook(() => stopLizViews());
 
   // The view bar is hidden until asked for: a header button on each configurable page shows and
   // hides it, and Shift + V does the same - V for views, Shift and a letter as the shell's own page

@@ -221,21 +221,11 @@ export function generatedViews(getters: Getters, page: PageKey = PAGE_HOME): Vie
 // ---- a view Liz made for one person ---------------------------------------------------------------
 
 /**
- * A view Liz made for the person chatting with her, carried whole in the link she answers with -
- * `?view=new#<the view as JSON>` - instead of stored anywhere. Their own views are in their preferences,
- * which she cannot write, and a view only its owner sees needs nobody's approval. Opening the link offers
- * it in the editor as a new view, and the person's own Save keeps it (see usePageViews and useEditSession).
- *
- * The view is in the fragment, not the query: Rancher rewrites the query of a page it opens - split at
- * every `&` and grouped by name - which reorders a view's URLs, and the fragment it keeps as it is.
- */
-export const OFFERED_VIEW = 'new';
-
-/**
- * The view in such a link, read as any of Liz's views is; null when it holds no widgets. Anyone can write a
- * link, so only what a view of one's own has is taken from it - its name, spacing and widgets - under ids
- * of its own: fields such as `org` or `from` would make it pass for a published view, or for someone's copy
- * of one, and a widget's id is what its own table views are kept under.
+ * A view Liz made for the person chatting with her, handed over in her answer (see liz-messages), read as any
+ * of her views is; null when it holds no widgets. Her answer is model output, so only what a view of one's
+ * own has is taken from it - its name, spacing and widgets - under ids of its own: fields such as `org` or
+ * `from` would make it pass for a published view, or for someone's copy of one, and a widget's id is what its
+ * own table views are kept under.
  */
 export function offeredView(json: string): View | null {
   const raw = parse(json) as Record<string, unknown>;
