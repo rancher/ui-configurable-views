@@ -20,7 +20,7 @@ const mockForget = jest.fn();
 jest.mock('@pkg/configurable-views/composables/useClusterStore', () => ({ forgetClusterStores: (...args: unknown[]) => mockForget(...args) }));
 
 describe('extension: configurable-views', () => {
-  async function initialize() {
+  async function initialize(context?: Parameters<typeof import('@pkg/configurable-views/index').default>[1]) {
     const { default: init } = await import('@pkg/configurable-views/index');
     const plugin = {
       addProduct:                 jest.fn(),
@@ -33,7 +33,7 @@ describe('extension: configurable-views', () => {
       metadata:                   {},
     };
 
-    init(plugin as unknown as Parameters<typeof init>[0]);
+    init(plugin as unknown as Parameters<typeof init>[0], context);
 
     return plugin;
   }
@@ -122,6 +122,34 @@ describe('extension: configurable-views', () => {
       ['home-layout', 'home', {}],
       ['default', 'c-cluster-explorer', {}],
     ]);
+  });
+
+  it('opens a link to a view on its page in place of a new tab, until it is unloaded', async() => {
+    const router = {
+      getRoutes: () => [],
+      options:   { history: { base: '/dashboard' } },
+      resolve:   (to: string) => ({ name: to.startsWith('/home') ? 'home' : 'elsewhere' }),
+      push:      jest.fn().mockResolvedValue(undefined),
+    };
+    const plugin = await initialize({ app: { router } });
+    const open = () => {
+      document.body.innerHTML = '<a href="/dashboard/home?view=draft:liz-view-new" target="_blank">Open the proposal</a>';
+      document.querySelector('a')?.dispatchEvent(new MouseEvent('click', {
+        bubbles: true, cancelable: true, button: 0
+      }));
+    };
+    // Kept from following the link in the test's own page, which cannot
+    const stay = (event: Event) => event.preventDefault();
+
+    document.addEventListener('click', stay);
+    open();
+    expect(router.push.mock.calls).toStrictEqual([['/home?view=draft:liz-view-new']]);
+
+    plugin.addUninstallHook.mock.calls.forEach(([hook]) => hook(plugin, { store: {} }));
+    open();
+    expect(router.push).toHaveBeenCalledTimes(1);
+    document.removeEventListener('click', stay);
+    document.body.innerHTML = '';
   });
 
   it("has the server page a widget's table wherever the type's own list is paged", async() => {
