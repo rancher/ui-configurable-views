@@ -12,7 +12,7 @@ import type { PageViews, View } from '@pkg/configurable-views/templating/types';
 // In a file of its own: every page left running by another test would take the next one's view first.
 
 // The page's route: for a cluster's dashboard, which cluster's
-const mockRoute: { query: Record<string, string>; params: Record<string, string> } = { query: {}, params: {} };
+const mockRoute = reactive<{ query: Record<string, string>; params: Record<string, string> }>({ query: {}, params: {} });
 
 jest.mock('vue-router', () => ({ useRoute: () => mockRoute, useRouter: () => ({ replace: jest.fn(() => Promise.resolve()) }) }));
 jest.mock('@pkg/configurable-views/templating/shell-state', () => ({ shareRancherState: jest.fn(() => Promise.resolve()) }));
@@ -40,13 +40,14 @@ describe('a view Liz made for one person, from her answer', () => {
   // The Home - or a cluster's dashboard - with a view from Liz the person chose to open (see liz-messages), for this
   // page or another, or with none, for someone who has no ConfigMaps to read; writes kept to read back
   function page(view: unknown | null, {
-    confirmed = true, for: forPage = 'home', forCluster = 'local', on: onPage = 'home', cluster = 'local', viewsOn = true
+    confirmed = true, for: forPage = 'home', forCluster = 'local', on: onPage = 'home', cluster = 'local', viewsOn = true, query = {}
   }: {
-    confirmed?: boolean; for?: 'home' | 'clusterDashboard'; forCluster?: string; on?: 'home' | 'clusterDashboard'; cluster?: string; viewsOn?: boolean;
+    confirmed?: boolean; for?: 'home' | 'clusterDashboard'; forCluster?: string; on?: 'home' | 'clusterDashboard'; cluster?: string; viewsOn?: boolean; query?: Record<string, string>;
   } = {}) {
     const offered = view === null ? null : offeredView(JSON.stringify(view));
 
     mockRoute.params = onPage === 'home' ? {} : { cluster };
+    mockRoute.query = query;
     pendingLizView.value = offered ? {
       page: forPage, view: offered, ...(forPage === 'home' ? {} : { cluster: forCluster })
     } : null;
@@ -146,6 +147,18 @@ describe('a view Liz made for one person, from her answer', () => {
     prefs['configurable-views-enabled'] = true;
     await nextTick();
     expect(views.editing.value).toBe(false);
+  });
+
+  it('waits for Open to leave the address\'s own "views off" behind, rather than drop it', async() => {
+    const { views, opened, growls } = page(mine, { query: { confviews: 'false' } });
+
+    await opened();
+    expect([views.editing.value, pendingLizView.value?.view.name, growls()]).toStrictEqual([false, 'Mine', []]);
+
+    // Open's way to the Home carries no query
+    mockRoute.query = {};
+    await nextTick();
+    expect([views.editing.value, views.activeView.value?.name, pendingLizView.value]).toStrictEqual([true, 'Mine', null]);
   });
 
   it('keeps it in the person\'s own views when they save it, under an id of its own', async() => {

@@ -329,23 +329,25 @@ export function usePageViews(props: { page: PageKey }, store: VuexStore, t: I18n
   const offered = ref<View | null>(null);
 
   // One the person chose to open from Liz's answer (see liz-messages): for the page Open went to - for a cluster's
-  // dashboard, that cluster's - which takes it once it is there and nothing is being edited. With this person's views
-  // off it cannot, and says so then, rather than open it unasked once they are turned on. The cluster is the one this
-  // page was opened for: the shell opens a page afresh for each address, and the one being left still sees the new
-  // address before it goes.
+  // dashboard, that cluster's - which takes it once it is there, its views are on and nothing is being edited. With
+  // this person's own switch off it cannot, and says so then, rather than open it unasked once they turn it on; the
+  // address's `?confviews=false` is no reason, as Open's own way to the page leaves it behind. The cluster is the one
+  // this page was opened for: the shell opens a page afresh for each address, and the one being left still sees the
+  // new address before it goes.
   const pageCluster = route?.params?.cluster;
 
   watch([pendingLizView, loaded, templatingEnabled, editing], ([pending]) => {
     const forThisPage = pending?.page === props.page && (props.page === PAGE_HOME || pageCluster === pending.cluster);
 
-    if (!pending || !forThisPage || !loaded.value || (templatingEnabled.value && editing.value)) {
+    if (!pending || !forThisPage || !loaded.value) {
       return;
     }
-    pendingLizView.value = null;
-    if (templatingEnabled.value) {
-      offered.value = pending.view;
-    } else {
+    if (!isTemplatingEnabled(store.getters)) {
+      pendingLizView.value = null;
       store.dispatch('growl/warning', { title: t('configurableViews.offered.viewsOffTitle'), message: t('configurableViews.offered.viewsOff') });
+    } else if (templatingEnabled.value && !editing.value) {
+      pendingLizView.value = null;
+      offered.value = pending.view;
     }
   }, { immediate: true });
 
