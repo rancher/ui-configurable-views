@@ -5,6 +5,9 @@ import jsyaml from 'js-yaml';
 import {
   AGENT_CONFIG, MANAGED_BY, MANAGED_BY_LABEL, REVISION_ANNOTATION, connectionOf, decide, installLizAgents, revisionOf, type AgentConfig
 } from '@pkg/configurable-views/templating/liz-agents';
+import { LIZ_CONTEXT_TAGS } from '@pkg/configurable-views/composables/useLizContext';
+import { DRAFT_VIEW_PREFIX, GENERATED_VIEW_PREFIX } from '@pkg/configurable-views/templating/template-engine';
+import { BUILT_IN_STOCK_ID } from '@pkg/configurable-views/templating/view-model';
 
 // Jest has no loader for the agent files, so the package's imports of them get these; the files
 // themselves are read further down, as YAML.
@@ -317,7 +320,7 @@ describe('liz-agents', () => {
     // A change to an agent's spec needs a higher revision, or a copy already in Rancher is never
     // replaced. Change the spec, raise the revision in the file, then record both here.
     const RECORDED: Record<string, { revision: number; sha256: string }> = {
-      'views-builder':  { revision: 3, sha256: 'aee23893ed1a9641cc27294751a3071046cc522f54eddfe955cc27fc5e49bceb' },
+      'views-builder':  { revision: 8, sha256: '3b5aae76be6ef86a6194f55239363e81eaf52c1757b8f878ae3efd1077a71580' },
       'widget-builder': { revision: 2, sha256: '2a971be84ccc0ca70bf233abd5650b42fb69a5ea580003d38ade8a6eb22c27d8' },
     };
 
@@ -330,6 +333,17 @@ describe('liz-agents', () => {
 
     it('ask before they save anything', () => {
       docs.forEach((d) => expect(d.spec.humanValidationTools).toStrictEqual(['createKubernetesResource', 'patchKubernetesResource']));
+    });
+
+    // What useLizContext sends with a prompt, spelled out in the instructions: a rename on either side
+    // would leave her with an id she cannot read
+    it.each([
+      ...Object.values(LIZ_CONTEXT_TAGS).map((tag) => [`the page context's tag ${ tag }`, ` ${ tag }:<view id> `]),
+      ['a view she built', `- ${ GENERATED_VIEW_PREFIX }<name> `],
+      ['a view she proposed', `- ${ DRAFT_VIEW_PREFIX }<name> `],
+      ["Rancher's own page", `- ${ BUILT_IN_STOCK_ID } `],
+    ])('tell the views builder of %s as the page sends it', (_, written) => {
+      expect(docs.find((d) => d.metadata.name === 'views-builder')?.spec.systemPrompt).toContain(written);
     });
 
     it('carry the revision their spec was recorded with', () => {
