@@ -443,9 +443,10 @@ describe('views Liz proposed', () => {
     });
 
     it('says so when the API refuses it as changed since', async() => {
-      const { store } = versioned('7', 409);
+      const { store, sent } = versioned('7', 409);
 
       await expect(saveDraft(store, 'draft:liz-view-new', edited('7'))).rejects.toStrictEqual(new DraftError('changed'));
+      expect(sent).toStrictEqual(['7']);
     });
   });
 
