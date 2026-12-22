@@ -324,12 +324,6 @@ export function usePageViews(props: { page: PageKey }, store: VuexStore, t: I18n
     }
   });
 
-  // A link to one view: `?view=<id>` opens it - what Liz links to when she has built one. Once it is open
-  // the query goes, so the tabs work as always and a reload opens the page as it would. A draft approved
-  // since keeps its name, so a link to it opens the published view. Waits for the views to arrive, as a
-  // new one may still be on its way to the store.
-  const router = useRouter();
-
   /** A view Liz made for this person, waiting to be opened in the editor (see useEditSession). */
   const offered = ref<View | null>(null);
 
@@ -342,14 +336,13 @@ export function usePageViews(props: { page: PageKey }, store: VuexStore, t: I18n
     }
   }, { immediate: true });
 
-  const dropViewQuery = () => {
-    const query = { ...route.query };
+  // A link to one view: `?view=<id>` opens it - what Liz links to when she has built one. Once it is open
+  // the query goes, so the tabs work as always and a reload opens the page as it would. A draft approved
+  // since keeps its name, so a link to it opens the published view. Waits for the views to arrive, as a
+  // new one may still be on its way to the store.
+  const router = useRouter();
 
-    delete query.view;
-    router?.replace({ query })?.catch?.(() => {});
-  };
-
-  watch([() => route?.query?.view, views, drafts, loaded], ([wanted]) => {
+  watch([() => route?.query?.view, views, drafts], ([wanted]) => {
     if (typeof wanted !== 'string' || !wanted || editing.value) {
       return;
     }
@@ -362,7 +355,11 @@ export function usePageViews(props: { page: PageKey }, store: VuexStore, t: I18n
     }
 
     setActiveView(id);
-    dropViewQuery();
+
+    const query = { ...route.query };
+
+    delete query.view;
+    router?.replace({ query })?.catch?.(() => {});
   }, { immediate: true });
 
   /**
