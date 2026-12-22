@@ -1,5 +1,5 @@
 import { flushPromises } from '@vue/test-utils';
-import { effectScope, type EffectScope } from 'vue';
+import { effectScope, nextTick, reactive, type EffectScope } from 'vue';
 import type { VuexStore } from '@shell/types/store/vuex';
 import { usePageViews } from '@pkg/configurable-views/composables/usePageViews';
 import { useEditSession } from '@pkg/configurable-views/composables/useEditSession';
@@ -11,7 +11,10 @@ import type { PageViews, View } from '@pkg/configurable-views/templating/types';
 // A view Liz made for one person, as the page takes it and the editor offers it (where it comes from: liz-messages).
 // In a file of its own: every page left running by another test would take the next one's view first.
 
-jest.mock('vue-router', () => ({ useRoute: () => ({ query: {} }), useRouter: () => ({ replace: jest.fn(() => Promise.resolve()) }) }));
+// The page's route: for a cluster's dashboard, which cluster's
+const mockRoute: { query: Record<string, string>; params: Record<string, string> } = { query: {}, params: {} };
+
+jest.mock('vue-router', () => ({ useRoute: () => mockRoute, useRouter: () => ({ replace: jest.fn(() => Promise.resolve()) }) }));
 jest.mock('@pkg/configurable-views/templating/shell-state', () => ({ shareRancherState: jest.fn(() => Promise.resolve()) }));
 
 describe('a view Liz made for one person, from her answer', () => {
@@ -34,13 +37,20 @@ describe('a view Liz made for one person, from her answer', () => {
     scopes.splice(0).forEach((scope) => scope.stop());
   });
 
-  // The Home, with a view from Liz the person chose to open (see liz-messages) - for this page or another - or with
-  // none, for someone who has no ConfigMaps to read; writes kept to read back
-  function page(view: unknown | null, { confirmed = true, for: forPage = 'home' }: { confirmed?: boolean; for?: 'home' | 'clusterDashboard' } = {}) {
+  // The Home - or a cluster's dashboard - with a view from Liz the person chose to open (see liz-messages), for this
+  // page or another, or with none, for someone who has no ConfigMaps to read; writes kept to read back
+  function page(view: unknown | null, {
+    confirmed = true, for: forPage = 'home', forCluster = 'local', on: onPage = 'home', cluster = 'local', viewsOn = true
+  }: {
+    confirmed?: boolean; for?: 'home' | 'clusterDashboard'; forCluster?: string; on?: 'home' | 'clusterDashboard'; cluster?: string; viewsOn?: boolean;
+  } = {}) {
     const offered = view === null ? null : offeredView(JSON.stringify(view));
 
-    pendingLizView.value = offered ? { page: forPage, view: offered } : null;
-    const prefs: Record<string, unknown> = { 'configurable-views-saved': {} };
+    mockRoute.params = onPage === 'home' ? {} : { cluster };
+    pendingLizView.value = offered ? {
+      page: forPage, view: offered, ...(forPage === 'home' ? {} : { cluster: forCluster })
+    } : null;
+    const prefs = reactive<Record<string, unknown>>({ 'configurable-views-saved': {}, ...(viewsOn ? {} : { 'configurable-views-enabled': false }) });
     const dispatch = jest.fn((_action: string, _payload?: unknown) => Promise.resolve());
     const store = {
       dispatch,
@@ -56,12 +66,12 @@ describe('a view Liz made for one person, from her answer', () => {
 
     scopes.push(scope);
     const { views, edit } = scope.run(() => {
-      const views = usePageViews({ page: 'home' }, store, (key: string) => key);
+      const views = usePageViews({ page: onPage }, store, (key: string) => key);
 
       return {
         views,
         edit: useEditSession(views, {
-          page: 'home', title: 'Home', firstViewName: 'First'
+          page: onPage, title: 'Home', firstViewName: 'First'
         }, store, ((key: string) => key) as never, jest.fn().mockResolvedValue(confirmed)),
       };
     }) as { views: ReturnType<typeof usePageViews>; edit: ReturnType<typeof useEditSession> };
@@ -74,8 +84,11 @@ describe('a view Liz made for one person, from her answer', () => {
       await flushPromises();
     };
 
+    // The growls the page showed
+    const growls = () => dispatch.mock.calls.filter(([action]) => action.startsWith('growl/'));
+
     return {
-      views, edit, written, barSaved, opened
+      views, edit, written, barSaved, opened, prefs, growls
     };
   }
 
@@ -101,6 +114,38 @@ describe('a view Liz made for one person, from her answer', () => {
     await opened();
 
     expect([views.editing.value, pendingLizView.value?.page]).toStrictEqual([false, 'clusterDashboard']);
+  });
+
+  it('opens one for a cluster\'s dashboard on that cluster\'s only, though the page being left sees the new address', async() => {
+    const other = page(mine, {
+      for: 'clusterDashboard', forCluster: 'c-m-1', on: 'clusterDashboard', cluster: 'local'
+    });
+
+    await other.opened();
+    expect([other.views.editing.value, pendingLizView.value?.cluster]).toStrictEqual([false, 'c-m-1']);
+
+    // Open goes to c-m-1's dashboard: the address changes while local's page is still there, then that cluster's opens
+    const its = page(mine, {
+      for: 'clusterDashboard', forCluster: 'c-m-1', on: 'clusterDashboard', cluster: 'c-m-1'
+    });
+
+    await its.opened();
+    expect([other.views.editing.value, its.views.editing.value, its.views.activeView.value?.name, pendingLizView.value]).toStrictEqual([false, true, 'Mine', null]);
+  });
+
+  it('says why when the person\'s views are off, and does not open it once they are turned on', async() => {
+    const {
+      views, opened, prefs, growls
+    } = page(mine, { viewsOn: false });
+
+    await opened();
+    expect([views.editing.value, pendingLizView.value, growls()]).toStrictEqual([false, null, [
+      ['growl/warning', { title: 'configurableViews.offered.viewsOffTitle', message: 'configurableViews.offered.viewsOff' }]
+    ]]);
+
+    prefs['configurable-views-enabled'] = true;
+    await nextTick();
+    expect(views.editing.value).toBe(false);
   });
 
   it('keeps it in the person\'s own views when they save it, under an id of its own', async() => {

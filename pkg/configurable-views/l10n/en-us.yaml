@@ -175,7 +175,10 @@ configurableViews:
     title: Liz made a view for you
     message: "Open “{name}” in the editor to add it to your own views."
     open: Open
-    invalid: Her answer has a view that can’t be added.
+    invalidTitle: Liz’s view can’t be added
+    invalid: Something in it can’t be read here. Ask her to make it again.
+    viewsOffTitle: Liz’s view can’t be opened
+    viewsOff: Your views are off. Turn them on in Configurable Views → Settings, then ask her again.
   outdated:
     changed: "“{name}” was changed for everyone since you made your copy of it, so you do not see those changes."
     differs: "Your copy of “{name}” is not what is published for everyone, which may have changed since you made it."

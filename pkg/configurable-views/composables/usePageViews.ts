@@ -3,7 +3,8 @@ import type { VuexStore } from '@shell/types/store/vuex';
 import { useRoute, useRouter } from 'vue-router';
 import type { I18n } from '@shell/composables/useI18n';
 import {
-  isTemplatingEnabled, viewsOffInUrl, appliedViewScopes, saveView, fetchTemplatingConfigMaps, DRAFT_VIEW_PREFIX, GENERATED_VIEW_PREFIX, type PageKey
+  isTemplatingEnabled, viewsOffInUrl, appliedViewScopes, saveView, fetchTemplatingConfigMaps, DRAFT_VIEW_PREFIX, GENERATED_VIEW_PREFIX, PAGE_HOME,
+  type PageKey
 } from '../templating/template-engine';
 import { definePrefs } from '../templating/user-prefs';
 import { shareRancherState } from '../templating/shell-state';
@@ -327,12 +328,24 @@ export function usePageViews(props: { page: PageKey }, store: VuexStore, t: I18n
   /** A view Liz made for this person, waiting to be opened in the editor (see useEditSession). */
   const offered = ref<View | null>(null);
 
-  // One the person chose to open from Liz's answer (see liz-messages): taken by the page it is for, once the page is
-  // there, its views are on and nothing is being edited
+  // One the person chose to open from Liz's answer (see liz-messages): for the page Open went to - for a cluster's
+  // dashboard, that cluster's - which takes it once it is there and nothing is being edited. With this person's views
+  // off it cannot, and says so then, rather than open it unasked once they are turned on. The cluster is the one this
+  // page was opened for: the shell opens a page afresh for each address, and the one being left still sees the new
+  // address before it goes.
+  const pageCluster = route?.params?.cluster;
+
   watch([pendingLizView, loaded, templatingEnabled, editing], ([pending]) => {
-    if (pending?.page === props.page && loaded.value && templatingEnabled.value && !editing.value) {
-      pendingLizView.value = null;
+    const forThisPage = pending?.page === props.page && (props.page === PAGE_HOME || pageCluster === pending.cluster);
+
+    if (!pending || !forThisPage || !loaded.value || (templatingEnabled.value && editing.value)) {
+      return;
+    }
+    pendingLizView.value = null;
+    if (templatingEnabled.value) {
       offered.value = pending.view;
+    } else {
+      store.dispatch('growl/warning', { title: t('configurableViews.offered.viewsOffTitle'), message: t('configurableViews.offered.viewsOff') });
     }
   }, { immediate: true });
 

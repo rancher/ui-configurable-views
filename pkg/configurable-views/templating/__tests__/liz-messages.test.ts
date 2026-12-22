@@ -2,7 +2,7 @@ import { nextTick } from 'vue';
 import { createStore, type Store } from 'vuex';
 import type { VuexStore } from '@shell/types/store/vuex';
 import {
-  listenForLizViews, offerLizView, pendingLizView, viewInAnswer, type LizView
+  listenForLizViews, lizViewInvalid, offerLizView, pendingLizView, viewInAnswer, type LizView
 } from '@pkg/configurable-views/templating/liz-messages';
 
 const view = {
@@ -23,6 +23,12 @@ describe('a view in Liz\'s answer', () => {
     expect(found && 'widgets' in found.view ? (found.view.widgets[0].widget as { title: string }).title : null).toBe('Health & "status"');
   });
 
+  it('is read when its fences are indented, as markdown still shows them', () => {
+    const indented = answer({ page: 'home', view }).replace(/^```/gm, '  ```');
+
+    expect(viewInAnswer(indented)?.view.name).toBe('Mine');
+  });
+
   it('keeps the cluster she meant, for a cluster\'s dashboard', () => {
     expect(viewInAnswer(answer({
       page: 'clusterDashboard', cluster: 'c-m-1', view
@@ -32,6 +38,7 @@ describe('a view in Liz\'s answer', () => {
   it.each([
     ['no block', 'I built Mine for you.'],
     ['a block that is not JSON', '```configurable-view\n{"page": "home", \n```'],
+    ['a block inside a line of text', `See ${ answer({ page: 'home', view }, '') }`.replace('\n\n', ' ')],
     ['a page there is no such view for', answer({ page: 'pods', view })],
     ['a view with no widgets', answer({ page: 'home', view: { name: 'Mine', widgets: [] } })],
     ['no view at all', answer({ page: 'home' })],
@@ -54,6 +61,10 @@ describe('listening for views in Liz\'s answers', () => {
         },
         addMessage(state: { chats: Record<string, { messages: Record<number, Message> }> }, { chatId, message }: { chatId: string; message: Message }) {
           state.chats[chatId].messages[message.id] = message;
+        },
+        // As New chat does, and opening a chat from her history before its messages are loaded in
+        resetMessages(state: { chats: Record<string, { messages: Record<number, Message> }> }, chatId: string) {
+          state.chats[chatId].messages = {};
         },
       },
     };
@@ -132,6 +143,28 @@ describe('listening for views in Liz\'s answers', () => {
     await lizAnswers(store, answer({ page: 'home', view }), { role: 'user', id: 2 });
 
     expect(offered).toStrictEqual([]);
+  });
+
+  it('offers the view of each conversation, though her chat keeps them all under one id and numbers each from 1', async() => {
+    const { store } = storeOf();
+    const { offered } = listen(store);
+    const named = (name: string) => answer({ page: 'home', view: { ...view, name } });
+
+    await lizAnswers(store, named('First'), { chatId: 'default', id: 2 });
+    store.commit('rancher-ai-ui/chat/resetMessages', 'default');
+    await nextTick();
+    await lizAnswers(store, named('Second'), { chatId: 'default', id: 2 });
+    store.commit('rancher-ai-ui/chat/resetMessages', 'default');
+    store.commit('rancher-ai-ui/chat/addMessage', {
+      chatId:  'default',
+      message: {
+        id: 2, role: 'assistant', completed: true, messageContent: named('From her history'), agentMetadata: { agent: { name: 'views-builder' } }
+      }
+    });
+    await nextTick();
+    await lizAnswers(store, named('Third'), { chatId: 'default', id: 4 });
+
+    expect(offered.map((o) => o.view.name)).toStrictEqual(['First', 'Second', 'Third']);
   });
 
   it('says so when the block holds nothing that can be added, and nothing for an answer without one', async() => {
@@ -219,7 +252,18 @@ describe('offering a view from Liz', () => {
       offerLizView(store as never, given);
       open(dispatch);
 
-      expect([pendingLizView.value, push.mock.calls[0]]).toStrictEqual([given, [to]]);
+      // Handed to that page only: for a cluster's dashboard, the cluster Open goes to
+      const handed = to.params ? { ...given, cluster: (to.params as { cluster: string }).cluster } : given;
+
+      expect([pendingLizView.value, push.mock.calls[0]]).toStrictEqual([handed, [to]]);
     }
+  });
+
+  it('says in an error growl of its own when her view cannot be added', () => {
+    const { store, dispatch } = shell();
+
+    lizViewInvalid(store as never);
+
+    expect(dispatch.mock.calls).toStrictEqual([['growl/error', { title: 'configurableViews.offered.invalidTitle', message: 'configurableViews.offered.invalid' }]]);
   });
 });

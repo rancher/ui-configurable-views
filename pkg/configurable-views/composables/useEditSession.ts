@@ -220,7 +220,7 @@ export function useEditSession(
     startedFrom.value = '';
   }
 
-  // A view Liz made for this person, from her link (see offeredView): a new view in the editor, as if they had
+  // A view Liz made for this person, from her answer (see liz-messages): a new view in the editor, as if they had
   // started it, so their own Save keeps it in their views and Cancel leaves nothing behind. Kept, it turns the
   // views bar on (see save).
   watch(pageViews.offered, (view) => {

@@ -1,4 +1,4 @@
-import { ref } from 'vue';
+import { ref, toRaw } from 'vue';
 import type { RouteLocationRaw } from 'vue-router';
 import type { VuexStore } from '@shell/types/store/vuex';
 import { offeredView, PAGE_CLUSTER_DASHBOARD, PAGE_HOME, type PageKey } from './template-engine';
@@ -18,8 +18,8 @@ import type { View } from './types';
 const CHAT_STORE = 'rancher-ai-ui/chat';
 /** The agent whose answers can hand a view over: this package's own views builder. */
 const VIEWS_BUILDER = 'views-builder';
-/** The block a view comes in, at the end of her answer. */
-const VIEW_BLOCK = /```configurable-view[^\S\n]*\n([\s\S]*?)\n```/;
+/** The block a view comes in, at the end of her answer: its fences as markdown takes them, up to 3 spaces in. */
+const VIEW_BLOCK = /^ {0,3}```configurable-view[^\S\n]*\n([\s\S]*?)\n {0,3}```/m;
 
 /** A view from Liz's answer, and the page it is for. */
 export interface LizView {
@@ -58,7 +58,6 @@ export function viewInAnswer(text: string): LizView | null {
 const hasViewBlock = (text: string): boolean => text.includes('```configurable-view');
 
 interface ChatMessage {
-  id?: string | number;
   role?: string;
   completed?: boolean;
   messageContent?: string;
@@ -74,31 +73,33 @@ export function listenForLizViews(store: VuexStore, onView: (offer: LizView) => 
   if (typeof store?.watch !== 'function') {
     return () => undefined;
   }
-  // Her answers being written, and those already handled
-  const writing = new Set<string>();
-  const handled = new Set<string>();
+  // Her answers being written, and those already handled: the messages themselves, not their ids. Her chat keeps every
+  // conversation under one chat id and numbers the messages of a new or reopened one from 1 again, but each message is
+  // an object of its own, which streaming writes into and a new conversation replaces.
+  const writing = new WeakSet<object>();
+  const handled = new WeakSet<object>();
 
   return store.watch(
     // The text is read only once an answer is finished, so a long one being written does not run this per word
-    (state: Record<string, { chats?: Record<string, { messages?: Record<string, ChatMessage> }> } | undefined>) => Object.entries(state[CHAT_STORE]?.chats || {})
-      .flatMap(([chatId, chat]) => Object.values(chat?.messages || {})
+    (state: Record<string, { chats?: Record<string, { messages?: Record<string, ChatMessage> }> } | undefined>) => Object.values(state[CHAT_STORE]?.chats || {})
+      .flatMap((chat) => Object.values(chat?.messages || {})
         .filter((message) => message?.role === 'assistant')
         .map((message) => ({
-          key:       `${ chatId }/${ message.id }`,
+          message:   toRaw(message) as object,
           completed: !!message.completed,
           agent:     message.completed ? message.agentMetadata?.agent?.name : undefined,
           text:      message.completed ? message.messageContent || '' : '',
         }))),
-    (answers: { key: string; completed: boolean; agent?: string; text: string }[]) => {
+    (answers: { message: object; completed: boolean; agent?: string; text: string }[]) => {
       for (const answer of answers) {
         if (!answer.completed) {
-          writing.add(answer.key);
+          writing.add(answer.message);
           continue;
         }
-        if (!writing.has(answer.key) || handled.has(answer.key)) {
+        if (!writing.has(answer.message) || handled.has(answer.message)) {
           continue;
         }
-        handled.add(answer.key);
+        handled.add(answer.message);
         if (answer.agent !== VIEWS_BUILDER || !hasViewBlock(answer.text)) {
           continue;
         }
@@ -114,7 +115,10 @@ export function listenForLizViews(store: VuexStore, onView: (offer: LizView) => 
   );
 }
 
-/** A view from Liz the person chose to open, until its page has opened it in the editor (see usePageViews). */
+/**
+ * A view from Liz the person chose to open, until the page Open went to has opened it in the editor, or said why it
+ * cannot (see usePageViews). For a cluster's dashboard, the cluster is always the one Open went to.
+ */
 export const pendingLizView = ref<LizView | null>(null);
 
 /** What offering needs of the shell: its store, with the router and translations on it. */
@@ -142,7 +146,7 @@ export function offerLizView(store: Shell, offer: LizView): void {
         const current = store.getters['clusterId'];
         const cluster = offer.cluster || (current && current !== '_' ? current : 'local');
 
-        pendingLizView.value = offer;
+        pendingLizView.value = offer.page === PAGE_HOME ? offer : { ...offer, cluster };
         const router = store.$router as { push?: (to: RouteLocationRaw) => Promise<unknown> } | undefined;
 
         router?.push?.(offer.page === PAGE_HOME ? { name: 'home' } : { name: 'c-cluster-explorer', params: { cluster } })?.catch?.(() => undefined);
@@ -155,5 +159,5 @@ export function offerLizView(store: Shell, offer: LizView): void {
 export function lizViewInvalid(store: Shell): void {
   const t = store.getters['i18n/t'];
 
-  store.dispatch('growl/error', { title: t('configurableViews.offered.title'), message: t('configurableViews.offered.invalid') });
+  store.dispatch('growl/error', { title: t('configurableViews.offered.invalidTitle'), message: t('configurableViews.offered.invalid') });
 }

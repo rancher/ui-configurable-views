@@ -111,7 +111,7 @@ describe('getPageConfig', () => {
   });
 });
 
-describe('a view Liz made for one person, in her link', () => {
+describe('a view Liz made for one person, in her answer', () => {
   const view = {
     name:    'Mine',
     gap:     20,
@@ -120,7 +120,7 @@ describe('a view Liz made for one person, in her link', () => {
     }]
   };
 
-  it('is read as any of her views is, under a new id each time, whatever id the link says', () => {
+  it('is read as any of her views is, under a new id each time, whatever id she gave it', () => {
     const first = offeredView(JSON.stringify({ ...view, id: 'cm:liz-view-platform' }));
     const second = offeredView(JSON.stringify(view));
 
@@ -128,7 +128,7 @@ describe('a view Liz made for one person, in her link', () => {
     expect([first?.id.startsWith('view-'), second?.id.startsWith('view-'), first?.id === second?.id]).toStrictEqual([true, true, false]);
   });
 
-  it('takes only a view of one\'s own from the link: never what would make it a published view, a copy or a proposal, nor its widgets\' ids', () => {
+  it('takes only a view of one\'s own from her answer: never what would make it a published view, a copy or a proposal, nor its widgets\' ids', () => {
     const tabs = {
       type:    'widget',
       id:      'w-tabs',
@@ -155,7 +155,6 @@ describe('a view Liz made for one person, in her link', () => {
   });
 
   it.each([
-    ['another view\'s id', 'cm:liz-view-platform'],
     ['no view at all', ''],
     ['something that is not JSON', '{"name":'],
     ['a view with no widgets', JSON.stringify({ name: 'Mine' })],
