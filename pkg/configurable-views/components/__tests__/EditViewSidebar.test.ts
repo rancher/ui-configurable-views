@@ -1,5 +1,5 @@
-import { flushPromises, shallowMount } from '@vue/test-utils';
 import { defineComponent } from 'vue';
+import { flushPromises, shallowMount } from '@vue/test-utils';
 import EditViewSidebar from '@pkg/configurable-views/components/EditViewSidebar.vue';
 import CatalogTile from '@pkg/configurable-views/components/CatalogTile.vue';
 import type { View } from '@pkg/configurable-views/templating/types';
@@ -49,10 +49,13 @@ describe('the Add tab', () => {
 
 describe('the View tab', () => {
   const Tabbed = defineComponent({ name: 'Tabbed', template: '<div><slot /></div>' });
+  const view = {
+    id: 'v', name: 'V', gap: 0, pad: 0, widgets: []
+  } as unknown as View;
 
-  async function viewTab(view: View) {
+  async function viewTab(props: Record<string, unknown>) {
     const wrapper = shallowMount(EditViewSidebar, {
-      props:  { view },
+      props:  { view, ...props },
       global: {
         provide: { store: { getters: { 'i18n/t': (key: string) => key } } },
         stubs:   {
@@ -67,26 +70,27 @@ describe('the View tab', () => {
     return wrapper;
   }
 
-  const view = {
-    id: 'v', name: 'V', gap: 0, pad: 0, widgets: []
-  } as unknown as View;
-
   // What the View tab offers to do with the view, by label
   const ACTIONS = ['configurableViews.sidebar.setDefault', 'configurableViews.sidebar.publish', 'configurableViews.sidebar.delete'];
+  const offered = (wrapper: Awaited<ReturnType<typeof viewTab>>) => ACTIONS.map((label) => wrapper.text().includes(label));
 
-  it('makes a view the default, publishes it or deletes it', async() => {
-    const wrapper = await viewTab(view);
+  it('makes a view the default or deletes it, and publishes it only for those who may publish views', async() => {
+    const wrapper = await viewTab({ canPublish: true });
 
     expect(wrapper.find('[data-testid="configurable-views-sidebar-proposal"]').exists()).toBe(false);
-    expect(ACTIONS.map((label) => wrapper.text().includes(label))).toStrictEqual([true, true, true]);
+    expect(offered(wrapper)).toStrictEqual([true, true, true]);
+    expect(offered(await viewTab({}))).toStrictEqual([true, false, true]);
   });
 
   it('leaves what Liz proposed to be approved or discarded on the page', async() => {
     const wrapper = await viewTab({
-      ...view, id: 'draft:liz-view-new', draft: {}
-    } as View);
+      canPublish: true,
+      view:       {
+        ...view, id: 'draft:liz-view-new', draft: {}
+      }
+    });
 
     expect(wrapper.find('[data-testid="configurable-views-sidebar-proposal"]').text()).toContain('configurableViews.sidebar.proposalHint');
-    expect(ACTIONS.map((label) => wrapper.text().includes(label))).toStrictEqual([false, false, false]);
+    expect(offered(wrapper)).toStrictEqual([false, false, false]);
   });
 });
