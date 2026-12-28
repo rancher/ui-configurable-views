@@ -1,4 +1,5 @@
 import { flushPromises, shallowMount } from '@vue/test-utils';
+import { defineComponent } from 'vue';
 import EditViewSidebar from '@pkg/configurable-views/components/EditViewSidebar.vue';
 import CatalogTile from '@pkg/configurable-views/components/CatalogTile.vue';
 import type { View } from '@pkg/configurable-views/templating/types';
@@ -43,5 +44,49 @@ describe('the Add tab', () => {
     const generated = wrapper.findAllComponents(CatalogTile).map((tile) => tile.props('entry')).filter((entry) => entry.spec.kind === 'generated');
 
     expect(generated.map((entry) => entry.spec.component)).toStrictEqual(['liz-widget-same']);
+  });
+});
+
+describe('the View tab', () => {
+  const Tabbed = defineComponent({ name: 'Tabbed', template: '<div><slot /></div>' });
+
+  async function viewTab(view: View) {
+    const wrapper = shallowMount(EditViewSidebar, {
+      props:  { view },
+      global: {
+        provide: { store: { getters: { 'i18n/t': (key: string) => key } } },
+        stubs:   {
+          Tabbed, Tab: { template: '<div><slot /></div>' }, RcButton: { template: '<button><slot /></button>' }
+        },
+      },
+    });
+
+    wrapper.findComponent(Tabbed).vm.$emit('changed', { selectedName: 'view' });
+    await flushPromises();
+
+    return wrapper;
+  }
+
+  const view = {
+    id: 'v', name: 'V', gap: 0, pad: 0, widgets: []
+  } as unknown as View;
+
+  // What the View tab offers to do with the view, by label
+  const ACTIONS = ['configurableViews.sidebar.setDefault', 'configurableViews.sidebar.publish', 'configurableViews.sidebar.delete'];
+
+  it('makes a view the default, publishes it or deletes it', async() => {
+    const wrapper = await viewTab(view);
+
+    expect(wrapper.find('[data-testid="configurable-views-sidebar-proposal"]').exists()).toBe(false);
+    expect(ACTIONS.map((label) => wrapper.text().includes(label))).toStrictEqual([true, true, true]);
+  });
+
+  it('leaves what Liz proposed to be approved or discarded on the page', async() => {
+    const wrapper = await viewTab({
+      ...view, id: 'draft:liz-view-new', draft: {}
+    } as View);
+
+    expect(wrapper.find('[data-testid="configurable-views-sidebar-proposal"]').text()).toContain('configurableViews.sidebar.proposalHint');
+    expect(ACTIONS.map((label) => wrapper.text().includes(label))).toStrictEqual([false, false, false]);
   });
 });

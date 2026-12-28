@@ -1,7 +1,7 @@
 import { computed } from 'vue';
 import type { VuexStore } from '@shell/types/store/vuex';
 import type { I18n } from '@shell/composables/useI18n';
-import { saveView, type PageKey } from '../templating/template-engine';
+import { saveView, saveDraft, DraftError, type PageKey } from '../templating/template-engine';
 import { DEFAULT_GAP, newId, newLayoutView, isStockView } from '../templating/view-model';
 import { stockWidgets, stockView } from '../templating/stock-layouts';
 import { clone, copyOf, viewContent, type PageViewsState } from './usePageViews';
@@ -16,7 +16,8 @@ const STOCK_START = 'stock-page';
  *
  * Edits are a draft - nothing is written until Save. The draft is always YOUR views: editing a
  * published view forks it into your account first, so an edit can never change what the organization
- * sees by accident.
+ * sees by accident. The one exception is what Liz proposed: it is edited as it is, and saved back into
+ * the proposal, which only those who may publish views see until it is approved.
  */
 export function useEditSession(
   pageViews: PageViewsState,
@@ -43,7 +44,12 @@ export function useEditSession(
 
     working.value = draft;
 
-    if (active?.org) {
+    // What Liz proposed is edited as it is, under its own id: Save writes it back into the proposal (see
+    // save), still waiting to be approved - it is not copied into your account.
+    if (active?.draft) {
+      draft.views.push(clone(active));
+      pageViews.setActiveView(active.id);
+    } else if (active?.org) {
       const fork = copyOf(active);
 
       draft.views.push(fork);
@@ -116,7 +122,27 @@ export function useEditSession(
     }
   }
 
-  /** Write the draft to your account. */
+  /** A set of views without Liz's proposals in it: what of it is yours. */
+  const yours = (set: PageViews): PageViews => ({ ...set, views: set.views.filter((p) => !p.draft) });
+
+  /**
+   * Write each proposal of Liz's edited here, and changed, back into the proposal - never into your account.
+   * Each then starts from the version just written, so saving again while still editing writes over the
+   * edit, not a proposal Liz changed meanwhile (see saveDraft).
+   */
+  async function saveProposals(draft: PageViews, before: PageViews | null): Promise<void> {
+    for (const view of draft.views.filter((p) => p.draft)) {
+      const was = before?.views.find((p) => p.id === view.id);
+
+      if (!was || JSON.stringify(was) !== JSON.stringify(view)) {
+        const version = await saveDraft(store, view.id, view);
+
+        view.draft = { ...view.draft, version };
+      }
+    }
+  }
+
+  /** Write the draft to your account - and a proposal of Liz's edited in it back into the proposal. */
   async function save({ keepEditing = false } = {}): Promise<void> {
     const draft = working.value;
 
@@ -129,7 +155,15 @@ export function useEditSession(
 
     try {
       pruneUntouchedForks(draft);
-      await saveView(store, 'user', draft, props.page);
+
+      const before = savedBaseline.value ? JSON.parse(savedBaseline.value) as PageViews : null;
+
+      await saveProposals(draft, before);
+
+      // Editing only a proposal leaves your views as they were: nothing of yours to write
+      if (!draft.views.some((p) => p.draft) || !before || JSON.stringify(yours(draft)) !== JSON.stringify(yours(before))) {
+        await saveView(store, 'user', yours(draft), props.page);
+      }
       savedBaseline.value = JSON.stringify(draft);
       newViewId.value = null;
       startedFrom.value = '';
@@ -138,7 +172,8 @@ export function useEditSession(
         await leaveEdit();
       }
     } catch (e) {
-      error.value = (e as Error)?.message || String(e);
+      // A proposal approved, discarded or changed by Liz meanwhile: the edits stay, to keep as a view of your own
+      error.value = e instanceof DraftError ? t(`configurableViews.drafts.error.${ e.reason === 'changed' ? 'changed' : 'gone' }`) : (e as Error)?.message || String(e);
     } finally {
       saving.value = false;
     }
@@ -159,6 +194,8 @@ export function useEditSession(
 
     delete copy.from;
     delete copy.fromHash;
+    // Your view, made from a proposal of Liz's: no longer a proposal
+    delete copy.draft;
 
     // The original goes back to how it was saved; the copy carries the edits.
     const original = (JSON.parse(savedBaseline.value) as PageViews).views.find((p) => p.id === view.id);

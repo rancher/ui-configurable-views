@@ -536,28 +536,39 @@ function valueOf(ev: Event): string {
         <h4 class="evs__group">
           {{ t('configurableViews.sidebar.thisView') }}
         </h4>
-        <RcButton
-          variant="secondary"
-          class="evs__wide"
-          :disabled="isDefault"
-          @click="$emit('set-default')"
+        <!-- What Liz proposed is approved or discarded on the page, not made a default, published or
+           deleted from here -->
+        <p
+          v-if="view?.draft"
+          class="evs__hint"
+          data-testid="configurable-views-sidebar-proposal"
         >
-          {{ isDefault ? t('configurableViews.sidebar.isDefault') : t('configurableViews.sidebar.setDefault') }}
-        </RcButton>
-        <RcButton
-          variant="secondary"
-          class="evs__wide"
-          @click="$emit('publish')"
-        >
-          {{ t('configurableViews.sidebar.publish') }}
-        </RcButton>
-        <RcButton
-          variant="link"
-          class="evs__wide evs__danger"
-          @click="$emit('delete')"
-        >
-          {{ t('configurableViews.sidebar.delete') }}
-        </RcButton>
+          {{ t('configurableViews.sidebar.proposalHint') }}
+        </p>
+        <template v-else>
+          <RcButton
+            variant="secondary"
+            class="evs__wide"
+            :disabled="isDefault"
+            @click="$emit('set-default')"
+          >
+            {{ isDefault ? t('configurableViews.sidebar.isDefault') : t('configurableViews.sidebar.setDefault') }}
+          </RcButton>
+          <RcButton
+            variant="secondary"
+            class="evs__wide"
+            @click="$emit('publish')"
+          >
+            {{ t('configurableViews.sidebar.publish') }}
+          </RcButton>
+          <RcButton
+            variant="link"
+            class="evs__wide evs__danger"
+            @click="$emit('delete')"
+          >
+            {{ t('configurableViews.sidebar.delete') }}
+          </RcButton>
+        </template>
       </template>
     </div>
   </aside>

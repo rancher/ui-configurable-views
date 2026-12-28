@@ -1,6 +1,6 @@
 {
   "name": "configurable-views",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Configurable views of the Rancher UI Home page and cluster dashboard",
   "repository": "https://github.com/rancher/ui-configurable-views",
   "license": "Apache-2.0",
